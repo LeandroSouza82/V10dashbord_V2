@@ -12,7 +12,11 @@ class DashboardController extends ChangeNotifier {
       : _repository = repository ?? DashboardRepository();
 
   List<RideModel> _rides = [];
+  List<Map<String, dynamic>> _drivers = [];
+  List<String> _addresses = [];
   bool _isLoading = false;
+  bool _isLoadingDrivers = false;
+  bool _isLoadingAddresses = false;
   String? _error;
   String _searchQuery = '';
   StreamSubscription? _ridesSubscription;
@@ -32,6 +36,10 @@ class DashboardController extends ChangeNotifier {
   }
 
   bool get isLoading => _isLoading;
+  bool get isLoadingDrivers => _isLoadingDrivers;
+  bool get isLoadingAddresses => _isLoadingAddresses;
+  List<Map<String, dynamic>> get drivers => _drivers;
+  List<String> get addresses => _addresses;
   String? get error => _error;
   String get searchQuery => _searchQuery;
 
@@ -69,21 +77,50 @@ class DashboardController extends ChangeNotifier {
 
   /// Initializes the real-time subscription to the 'rides' table.
   /// Updates the local [_rides] list automatically whenever changes occur in the database.
-  void startListeningRides() {
+  /// Initializes the real-time subscription to the 'rides' table.
+  /// Updates the local [_rides] list automatically whenever changes occur in the database.
+  Future<void> startListeningRides() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
 
+    try {
+      debugPrint('Dashboard: Iniciando busca de corridas...');
+      // 1. Initial fetch to populate UI immediately with joined data
+      _rides = await _repository.fetchRides().timeout(const Duration(seconds: 15));
+      debugPrint('Dashboard: ${_rides.length} corridas carregadas inicialmente.');
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Dashboard Error (fetchRides): $e');
+      _error = 'Erro ao carregar corridas: $e';
+      _isLoading = false;
+      notifyListeners();
+      // Even if fetch fails, we try to subscribe for future updates
+    }
+
+    // 2. Subscribe to changes for real-time updates
     _ridesSubscription?.cancel();
     _ridesSubscription = _repository.subscribeToRides().listen(
       (data) {
-        _rides = data.map((json) => RideModel.fromJson(json)).toList();
-        _isLoading = false;
-        _error = null;
-        notifyListeners();
+        try {
+          _rides = data.map((json) {
+            try {
+              return RideModel.fromJson(json);
+            } catch (e) {
+              debugPrint('Error parsing individual ride: $e');
+              return null;
+            }
+          }).whereType<RideModel>().toList();
+          _error = null;
+          notifyListeners();
+        } catch (e) {
+          debugPrint('Error processing rides update: $e');
+        }
       },
       onError: (e) {
-        _error = 'Erro no Real-time: $e';
+        debugPrint('Dashboard Stream Error: $e');
+        _error = 'Erro na conexão em tempo real: $e';
         _isLoading = false;
         notifyListeners();
       },
@@ -100,6 +137,8 @@ class DashboardController extends ChangeNotifier {
     required String serviceType,
     String? observations,
     String? driverId,
+    bool isFrotista = false,
+    String? clientName,
   }) async {
     try {
       await _repository.createRide(
@@ -108,7 +147,18 @@ class DashboardController extends ChangeNotifier {
         serviceType: serviceType,
         observations: observations,
         driverId: driverId,
+        isFrotista: isFrotista,
+        clientName: clientName,
       );
+      
+      // Auto-add new address to cache if not present
+      final trimmedAddress = address.trim();
+      if (trimmedAddress.isNotEmpty && !_addresses.contains(trimmedAddress)) {
+        _addresses.add(trimmedAddress);
+        _addresses.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        notifyListeners();
+      }
+      
       return true;
     } catch (e) {
       debugPrint('Error creating ride: $e');
@@ -118,7 +168,42 @@ class DashboardController extends ChangeNotifier {
 
   /// Fetches the list of available drivers for assignment.
   Future<List<Map<String, dynamic>>> fetchDrivers() async {
-    return _repository.fetchDrivers();
+    _isLoadingDrivers = true;
+    notifyListeners();
+    try {
+      debugPrint('Dashboard: Buscando motoristas...');
+      _drivers = await _repository.fetchDrivers().timeout(const Duration(seconds: 10));
+      debugPrint('Dashboard: ${_drivers.length} motoristas carregados.');
+      _isLoadingDrivers = false;
+      notifyListeners();
+      return _drivers;
+    } catch (e) {
+      debugPrint('Dashboard Error (fetchDrivers): $e');
+      _isLoadingDrivers = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Fetches the list of distinct addresses for autocomplete.
+  Future<List<String>> fetchAddresses() async {
+    if (_addresses.isNotEmpty) return _addresses;
+    
+    _isLoadingAddresses = true;
+    notifyListeners();
+    try {
+      debugPrint('Dashboard: Buscando endereços históricos...');
+      _addresses = await _repository.fetchDistinctAddresses().timeout(const Duration(seconds: 10));
+      debugPrint('Dashboard: ${_addresses.length} endereços em cache.');
+      _isLoadingAddresses = false;
+      notifyListeners();
+      return _addresses;
+    } catch (e) {
+      debugPrint('Dashboard Error (fetchAddresses): $e');
+      _isLoadingAddresses = false;
+      notifyListeners();
+      return [];
+    }
   }
 
   /// Assigns a driver to a specific ride.
@@ -129,6 +214,48 @@ class DashboardController extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('Error assigning driver: $e');
+      return false;
+    }
+  }
+
+  /// Sends all pending rides in the dispatch list.
+  /// - Rides with an assigned driver are set to 'assigned'.
+  /// - Rides without a driver are set to 'searching'.
+  Future<bool> sendAllRides() async {
+    final pending = pendingRidesList;
+    if (pending.isEmpty) return false;
+
+    final assignedIds = pending.where((r) => r.driverId != null).map((r) => r.id).toList();
+    final searchingIds = pending.where((r) => r.driverId == null).map((r) => r.id).toList();
+
+    try {
+      if (assignedIds.isNotEmpty) {
+        await _repository.updateMultipleRidesStatus(assignedIds, 'assigned');
+      }
+      if (searchingIds.isNotEmpty) {
+        await _repository.updateMultipleRidesStatus(searchingIds, 'searching');
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Error sending all rides: $e');
+      return false;
+    }
+  }
+
+  /// Toggles the fleet status of a driver.
+  Future<bool> toggleDriverFleetStatus(String driverId, bool isFleet) async {
+    try {
+      await _repository.updateDriverFleetStatus(driverId, isFleet);
+      
+      // Update local state
+      final index = _drivers.indexWhere((d) => d['id'] == driverId);
+      if (index != -1) {
+        _drivers[index]['is_frotista'] = isFleet;
+        notifyListeners();
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Error updating driver fleet status: $e');
       return false;
     }
   }

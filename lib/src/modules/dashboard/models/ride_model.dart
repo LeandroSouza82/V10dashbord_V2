@@ -30,23 +30,28 @@ class RideModel {
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
-    // Extrai dados do join com profiles (pode ser Map ou null)
-    final profiles = json['profiles'] as Map<String, dynamic>?;
+    // Extrai dados do join com profiles de forma robusta (Map ou List)
+    final profilesRaw = json['profiles'];
+    final profiles = profilesRaw is Map<String, dynamic> 
+        ? profilesRaw 
+        : (profilesRaw is List && profilesRaw.isNotEmpty ? profilesRaw.first as Map<String, dynamic> : null);
 
     return RideModel(
-      id: json['id'] as String,
-      driverId: json['driver_id'] as String?,
+      id: (json['id'] ?? '').toString(),
+      driverId: json['driver_id']?.toString(),
       driverValue: _toDouble(json['driver_value']),
-      status: json['status'] as String? ?? 'unknown',
-      createdAt: DateTime.parse(json['created_at'] as String),
-      pickupAddress: json['pickup_address'] as String?,
+      status: (json['status'] ?? 'pending').toString(),
+      createdAt: json['created_at'] != null 
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      pickupAddress: (json['pickup_address'] ?? 'Endereço não informado').toString(),
       destinationPoints: json['destination_points'],
       isSuperRoute: json['is_super_route'] as bool? ?? false,
-      failureReason: json['failure_reason'] as String?,
-      driverFirstName: profiles?['first_name'] as String?,
-      driverLastName: profiles?['last_name'] as String?,
-      serviceType: json['service_type'] as String? ?? 'Entrega',
-      observations: json['observations'] as String?,
+      failureReason: json['failure_reason']?.toString(),
+      driverFirstName: profiles?['first_name']?.toString(),
+      driverLastName: profiles?['last_name']?.toString(),
+      serviceType: (json['service_type'] ?? 'Entrega').toString(),
+      observations: json['observations']?.toString(),
     );
   }
 
@@ -79,6 +84,6 @@ class RideModel {
     final first = driverFirstName ?? '';
     final last = driverLastName ?? '';
     final full = '$first $last'.trim();
-    return full.isEmpty ? 'Sem motorista' : full;
+    return full.isEmpty ? 'Aguardando' : full;
   }
 }

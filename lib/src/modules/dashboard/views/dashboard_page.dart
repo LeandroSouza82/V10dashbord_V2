@@ -29,8 +29,9 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
-    // Start listening to real-time updates on page initialization.
+    // Start listening to real-time updates and fetch drivers list.
     _controller.startListeningRides();
+    _controller.fetchDrivers();
   }
 
   @override
@@ -64,7 +65,7 @@ class _DashboardPageState extends State<DashboardPage> {
             ? null
             : Border(
                 right: BorderSide(
-                  color: colorScheme.outlineVariant.withOpacity(0.3),
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.3),
                 ),
               ),
       ),
@@ -127,18 +128,18 @@ class _DashboardPageState extends State<DashboardPage> {
                           ),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? colorScheme.primary.withOpacity(0.1)
+                                ? colorScheme.primary.withValues(alpha: 0.1)
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                               Icon(
                                 item.icon,
                                 size: 22,
                                 color: isSelected
                                     ? colorScheme.primary
-                                    : colorScheme.onSurface.withOpacity(0.5),
+                                    : colorScheme.onSurface.withValues(alpha: 0.5),
                               ),
                               const SizedBox(width: 14),
                               Text(
@@ -149,7 +150,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                       : FontWeight.w400,
                                   color: isSelected
                                       ? colorScheme.primary
-                                      : colorScheme.onSurface.withOpacity(0.7),
+                                      : colorScheme.onSurface.withValues(alpha: 0.7),
                                 ),
                               ),
                             ],
@@ -180,122 +181,91 @@ class _DashboardPageState extends State<DashboardPage> {
   }) {
     final theme = Theme.of(context);
 
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withOpacity(0.3),
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: iconBgColor,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: iconColor, size: 24),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: iconBgColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: iconColor, size: 24),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    style: theme.textTheme.displayMedium?.copyWith(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                    ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: theme.textTheme.displayMedium?.copyWith(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    title,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontSize: 13,
-                      color: theme.colorScheme.onSurface.withOpacity(0.5),
-                    ),
-                    overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  title,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontSize: 13,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                   ),
-                ],
-              ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildKpiRow() {
-    return Row(
+  Widget _buildKpiGrid() {
+    final isDesktop = ResponsiveLayout.isDesktop(context);
+    final isTablet = ResponsiveLayout.isTablet(context);
+    
+    int crossAxisCount = 3; // Standard for desktop
+    if (isTablet) crossAxisCount = 2;
+    if (ResponsiveLayout.isMobile(context)) crossAxisCount = 1;
+
+    return GridView.count(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisCount: crossAxisCount,
+      crossAxisSpacing: 16,
+      mainAxisSpacing: 16,
+      childAspectRatio: isDesktop ? 2.5 : 3.0,
       children: [
         _buildKpiCard(
           title: 'Total de Corridas',
-          value: _controller.totalRides.toString(),
+          value: (_controller.totalRides).toString(),
           icon: Icons.local_shipping_rounded,
           iconColor: const Color(0xFF3182CE),
-          iconBgColor: const Color(0xFF3182CE).withOpacity(0.1),
+          iconBgColor: const Color(0xFF3182CE).withValues(alpha: 0.1),
         ),
-        const SizedBox(width: 16),
         _buildKpiCard(
           title: 'Concluídas',
-          value: _controller.completedRides.toString(),
+          value: (_controller.completedRides).toString(),
           icon: Icons.check_circle_rounded,
           iconColor: const Color(0xFF38A169),
-          iconBgColor: const Color(0xFF38A169).withOpacity(0.1),
+          iconBgColor: const Color(0xFF38A169).withValues(alpha: 0.1),
         ),
-        const SizedBox(width: 16),
         _buildKpiCard(
           title: 'Com Falha',
-          value: _controller.failedRides.toString(),
+          value: (_controller.failedRides).toString(),
           icon: Icons.error_rounded,
           iconColor: const Color(0xFFE53E3E),
-          iconBgColor: const Color(0xFFE53E3E).withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  // Versão empilhada para mobile
-  Widget _buildKpiColumn() {
-    return Column(
-      children: [
-        Row(
-          children: [
-            _buildKpiCard(
-              title: 'Total',
-              value: _controller.totalRides.toString(),
-              icon: Icons.local_shipping_rounded,
-              iconColor: const Color(0xFF3182CE),
-              iconBgColor: const Color(0xFF3182CE).withOpacity(0.1),
-            ),
-            const SizedBox(width: 12),
-            _buildKpiCard(
-              title: 'Concluídas',
-              value: _controller.completedRides.toString(),
-              icon: Icons.check_circle_rounded,
-              iconColor: const Color(0xFF38A169),
-              iconBgColor: const Color(0xFF38A169).withOpacity(0.1),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            _buildKpiCard(
-              title: 'Com Falha',
-              value: _controller.failedRides.toString(),
-              icon: Icons.error_rounded,
-              iconColor: const Color(0xFFE53E3E),
-              iconBgColor: const Color(0xFFE53E3E).withOpacity(0.1),
-            ),
-            const Spacer(),
-          ],
+          iconBgColor: const Color(0xFFE53E3E).withValues(alpha: 0.1),
         ),
       ],
     );
@@ -348,168 +318,167 @@ class _DashboardPageState extends State<DashboardPage> {
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withOpacity(0.2),
+        border: Border(
+          left: BorderSide(color: info.color, width: 4),
+          top: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2)),
+          right: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2)),
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2)),
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Borda lateral colorida por status ──
-            Container(width: 4, color: info.color),
+            // Ícone de status
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: info.color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(info.icon, color: info.color, size: 20),
+            ),
+            const SizedBox(width: 16),
 
-            // ── Conteúdo do card ──
+            // Endereço + motorista + erro
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    // Ícone de status
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: info.color.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(info.icon, color: info.color, size: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    ride.pickupAddress ?? 'Endereço não informado',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
                     ),
-                    const SizedBox(width: 14),
-
-                    // Endereço + motorista + erro
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Endereço de coleta (destaque)
-                          Text(
-                            ride.pickupAddress ?? 'Endereço não informado',
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
-                            ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.person_outline_rounded,
+                        size: 13,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: ride.status == 'pending'
+                            ? DropdownButtonHideUnderline(
+                                child: DropdownButton<String?>(
+                                  isDense: true,
+                                  isExpanded: true,
+                                  value: ride.driverId,
+                                  hint: Text(
+                                    'Motorista...',
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFFDD6B20),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('Nenhum', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
+                                    ),
+                                    ..._controller.drivers.map((d) {
+                                      final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
+                                      return DropdownMenuItem<String?>(
+                                        value: d['id']?.toString(),
+                                        child: Text(name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                                      );
+                                    }),
+                                  ],
+                                  onChanged: (driverId) async {
+                                    if (driverId == ride.driverId) return;
+                                    if (driverId != null) {
+                                      final ok = await _controller.assignDriver(ride.id, driverId);
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(ok ? 'Motorista selecionado para esta rota!' : 'Erro ao selecionar motorista.'),
+                                          backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                              )
+                            : Text(
+                                ride.driverFullName,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w400,
+                                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      ),
+                    ],
+                  ),
+                  if (hasFailed) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.info_outline_rounded, size: 13, color: Color(0xFFE53E3E)),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            ride.failureReason ?? 'Erro desconhecido',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFFE53E3E), fontWeight: FontWeight.w500),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 5),
-
-                          // Motorista com ícone
-                          Row(
-                            children: [
-                              Icon(
-                                ride.driverId == null
-                                    ? Icons.person_off_rounded
-                                    : Icons.person_outline_rounded,
-                                size: 14,
-                                color: ride.driverId == null
-                                    ? const Color(0xFFDD6B20)
-                                    : theme.colorScheme.onSurface.withOpacity(0.4),
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  ride.driverFullName,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 12,
-                                    fontWeight: ride.driverId == null ? FontWeight.w600 : FontWeight.w400,
-                                    color: ride.driverId == null
-                                        ? const Color(0xFFDD6B20)
-                                        : theme.colorScheme.onSurface.withOpacity(0.5),
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          // Motivo da falha (se existir)
-                          if (hasFailed) ...[
-                            const SizedBox(height: 5),
-                            Row(
-                              children: [
-                                const Icon(Icons.info_outline_rounded, size: 13, color: Color(0xFFE53E3E)),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    ride.failureReason!,
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFFE53E3E), fontWeight: FontWeight.w500),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-
-                          // Status atual do banco
-                          const SizedBox(height: 5),
-                          Row(
-                            children: [
-                              Icon(Icons.circle, size: 8, color: info.color),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Status: ${ride.status}',
-                                style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurface.withOpacity(0.4)),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-
-                    // Valor + badge + botão atribuir
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          ride.driverValue > 0
-                              ? 'R\$ ${ride.driverValue.toStringAsFixed(2)}'
-                              : 'Frotista / A combinar',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: ride.driverValue > 0 ? 18 : 12,
-                            fontWeight: FontWeight.w800,
-                            color: ride.driverValue > 0 ? null : theme.colorScheme.onSurface.withOpacity(0.5),
-                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(color: info.color.withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
-                          child: Text(info.label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: info.color)),
-                        ),
-                        // Botão atribuir (qualquer card sem motorista)
-                        if (ride.driverId == null) ...[
-                          const SizedBox(height: 6),
-                          InkWell(
-                            onTap: () => _showAssignDriverDialog(ride.id),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFDD6B20).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFDD6B20).withOpacity(0.4)),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.person_add_alt_1_rounded, size: 12, color: Color(0xFFDD6B20)),
-                                  SizedBox(width: 4),
-                                  Text('Atribuir', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFDD6B20))),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ],
-                ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+
+            // Valor + badge
+            Flexible(
+              flex: 0,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    ride.driverValue > 0
+                        ? 'R\$ ${ride.driverValue.toStringAsFixed(2)}'
+                        : 'Frotista / A combinar',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontSize: ride.driverValue > 0 ? 18 : 11,
+                      fontWeight: FontWeight.w800,
+                      color: ride.driverValue > 0 ? null : theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: info.color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
+                    child: Text(
+                      info.label, 
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: info.color),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -522,75 +491,25 @@ class _DashboardPageState extends State<DashboardPage> {
   // FORMULÁRIO DE CRIAÇÃO
   // ═══════════════════════════════════════════════════════
   void _showCreateRideDialog() {
-    showDialog(
-      context: context,
-      builder: (_) => CreateRideDialog(controller: _controller),
-    );
+    if (ResponsiveLayout.isMobile(context)) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => CreateRideDialog(controller: _controller),
+      );
+    } else {
+      showDialog(
+        context: context,
+        builder: (_) => CreateRideDialog(controller: _controller),
+      );
+    }
   }
 
   // ═══════════════════════════════════════════════════════
   // DIALOG DE ATRIBUIÇÃO DE MOTORISTA
   // ═══════════════════════════════════════════════════════
-  void _showAssignDriverDialog(String rideId) async {
-    final theme = Theme.of(context);
-    List<Map<String, dynamic>>? drivers;
 
-    try {
-      drivers = await _controller.fetchDrivers();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Erro ao carregar motoristas.')),
-        );
-      }
-      return;
-    }
-
-    if (!mounted || drivers.isEmpty) return;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return SimpleDialog(
-          title: Row(
-            children: [
-              Icon(Icons.person_add_alt_1_rounded, color: theme.colorScheme.primary),
-              const SizedBox(width: 10),
-              const Text('Atribuir Motorista'),
-            ],
-          ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          children: drivers.map((d) {
-            final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
-            return SimpleDialogOption(
-              onPressed: () async {
-                Navigator.of(ctx).pop();
-                final ok = await _controller.assignDriver(rideId, d['id'] as String);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(ok ? 'Motorista $name atribuído!' : 'Erro ao atribuir.')),
-                );
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: theme.colorScheme.primary.withOpacity(0.1),
-                      child: Icon(Icons.person_rounded, size: 20, color: theme.colorScheme.primary),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        );
-      },
-    );
-  }
 
   // ═══════════════════════════════════════════════════════
   // ABA GESTÃO (conteúdo principal)
@@ -610,9 +529,9 @@ class _DashboardPageState extends State<DashboardPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.cloud_off_rounded, size: 48, color: theme.colorScheme.onSurface.withOpacity(0.3)),
+                Icon(Icons.cloud_off_rounded, size: 48, color: theme.colorScheme.onSurface.withValues(alpha: 0.3)),
                 const SizedBox(height: 16),
-                Text(_controller.error!, style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
+                Text(_controller.error ?? 'Erro desconhecido', style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: _controller.startListeningRides,
@@ -634,7 +553,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   children: [
                     Text('Visão Geral', style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30)),
                     const SizedBox(height: 6),
-                    Text('Acompanhe suas entregas em tempo real', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withOpacity(0.5))),
+                    Text('Acompanhe suas entregas em tempo real', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
                   ],
                 ),
               ),
@@ -642,7 +561,7 @@ class _DashboardPageState extends State<DashboardPage> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: isCompact ? 20 : 32),
-                child: isCompact ? _buildKpiColumn() : _buildKpiRow(),
+                child: _buildKpiGrid(),
               ),
             ),
             SliverToBoxAdapter(
@@ -656,19 +575,19 @@ class _DashboardPageState extends State<DashboardPage> {
                     Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 12, offset: const Offset(0, 4))],
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 12, offset: const Offset(0, 4))],
                       ),
                       child: TextField(
                         onChanged: _controller.updateSearchQuery,
                         decoration: InputDecoration(
                           hintText: 'Buscar por endereço ou motorista...',
-                          hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withOpacity(0.35), fontSize: 14),
+                          hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.35), fontSize: 14),
                           prefixIcon: Icon(Icons.search_rounded, color: theme.colorScheme.primary, size: 22),
                           filled: true,
                           fillColor: theme.colorScheme.surface,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withOpacity(0.4))),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withOpacity(0.4))),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4))),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4))),
                           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.primary, width: 2.0)),
                         ),
                       ),
@@ -678,7 +597,17 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
             ),
             if (_controller.rides.isEmpty)
-              SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(32), child: Center(child: Text('Nenhuma corrida encontrada.', style: theme.textTheme.bodyLarge))))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(48),
+                  child: Center(
+                    child: Text(
+                      'Nenhuma corrida encontrada.', 
+                      style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                ),
+              )
             else
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: isCompact ? 20 : 32),
@@ -713,12 +642,43 @@ class _DashboardPageState extends State<DashboardPage> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(isCompact ? 20 : 32, isCompact ? 20 : 32, isCompact ? 20 : 32, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('Despacho', style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30)),
-                    const SizedBox(height: 6),
-                    Text('Corridas aguardando motorista (${pending.length})', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withOpacity(0.5))),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Despacho', style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30)),
+                          const SizedBox(height: 6),
+                          Text('Corridas aguardando motorista (${pending.length})', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
+                        ],
+                      ),
+                    ),
+                    if (pending.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: ElevatedButton.icon(
+                          onPressed: () async {
+                            final ok = await _controller.sendAllRides();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok ? 'Todas as rotas foram enviadas!' : 'Erro ao enviar rotas.'),
+                                backgroundColor: ok ? const Color(0xFF38A169) : const Color(0xFFE53E3E),
+                              ),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: theme.colorScheme.primary,
+                            foregroundColor: theme.colorScheme.onPrimary,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.done_all_rounded, size: 20),
+                          label: const Text('Enviar Todas', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -730,7 +690,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Center(
                     child: Column(
                       children: [
-                        Icon(Icons.inbox_rounded, size: 56, color: theme.colorScheme.onSurface.withOpacity(0.2)),
+                        Icon(Icons.inbox_rounded, size: 56, color: theme.colorScheme.onSurface.withValues(alpha: 0.2)),
                         const SizedBox(height: 16),
                         Text('Nenhuma corrida pendente.', style: theme.textTheme.bodyLarge),
                       ],
@@ -739,9 +699,15 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               )
             else
-              SliverPadding(
+            SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: isCompact ? 20 : 32),
-                sliver: SliverList.builder(
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: isCompact ? (MediaQuery.sizeOf(context).width < 600 ? 1 : 2) : 3,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    mainAxisExtent: 160, // Fixed height for grid cards in dispatch
+                  ),
                   itemCount: pending.length,
                   itemBuilder: (context, index) => _buildRideCard(pending[index]),
                 ),
@@ -766,7 +732,7 @@ class _DashboardPageState extends State<DashboardPage> {
             color: theme.colorScheme.surface,
             child: TabBar(
               labelColor: theme.colorScheme.primary,
-              unselectedLabelColor: theme.colorScheme.onSurface.withOpacity(0.5),
+              unselectedLabelColor: theme.colorScheme.onSurface.withValues(alpha: 0.5),
               indicatorColor: theme.colorScheme.primary,
               tabs: const [
                 Tab(icon: Icon(Icons.dashboard_rounded, size: 20), text: 'Gestão'),
@@ -788,6 +754,156 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   // ═══════════════════════════════════════════════════════
+  // ABA MOTORISTAS
+  // ═══════════════════════════════════════════════════════
+  Widget _buildMotoristasTab() {
+    final theme = Theme.of(context);
+    final isCompact = !ResponsiveLayout.isDesktop(context);
+
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        if (_controller.isLoadingDrivers) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final drivers = _controller.drivers;
+
+        return CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(isCompact ? 20 : 32, isCompact ? 20 : 32, isCompact ? 20 : 32, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Motoristas', style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30)),
+                    const SizedBox(height: 6),
+                    Text('Gestão de frota e freelancers cadastrados', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
+                  ],
+                ),
+              ),
+            ),
+            if (drivers.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(48),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        Icon(Icons.people_outline_rounded, size: 56, color: theme.colorScheme.onSurface.withValues(alpha: 0.2)),
+                        const SizedBox(height: 16),
+                        Text('Nenhum motorista cadastrado.', style: theme.textTheme.bodyLarge),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: isCompact ? 20 : 32),
+                sliver: SliverList.builder(
+                  itemCount: drivers.length,
+                  itemBuilder: (context, index) {
+                    final d = drivers[index];
+                    final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
+                    final isFleet = d['is_frotista'] == true;
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2)),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
+                            child: Icon(Icons.person_rounded, size: 28, color: theme.colorScheme.primary),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name.isEmpty ? 'Sem Nome' : name,
+                                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      isFleet ? Icons.directions_car_rounded : Icons.motorcycle_rounded,
+                                      size: 14,
+                                      color: isFleet ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      isFleet ? 'Motorista da Empresa' : 'Freelancer',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: isFleet ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text('Frotista', style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
+                              Switch(
+                                value: isFleet,
+                                onChanged: (val) async {
+                                  final ok = await _controller.toggleDriverFleetStatus(d['id'] as String, val);
+                                  if (!context.mounted) return;
+                                  if (ok) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Status de frotista atualizado para $name')),
+                                    );
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Erro ao atualizar status.'), backgroundColor: Color(0xFFE53E3E)),
+                                    );
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 80)),
+          ],
+        );
+      },
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // BODY SELECTION
+  // ═══════════════════════════════════════════════════════
+  Widget _buildBody() {
+    Widget content;
+    if (_selectedIndex == 2) {
+      content = _buildMotoristasTab();
+    } else {
+      content = _buildTabbedContent();
+    }
+    return SafeArea(child: content);
+  }
+
+  // ═══════════════════════════════════════════════════════
   // SCAFFOLDS (desktop / mobile)
   // ═══════════════════════════════════════════════════════
   Widget _buildDesktop() {
@@ -800,20 +916,24 @@ class _DashboardPageState extends State<DashboardPage> {
       body: Row(
         children: [
           _buildSidebar(),
-          Expanded(child: _buildTabbedContent()),
+          Expanded(child: _buildBody()),
         ],
       ),
     );
   }
 
   Widget _buildMobile() {
+    String title = _menuItems[_selectedIndex].label;
+    // Special case for sub-tabs if we can detect them, 
+    // but for now the menu label is a good start.
+    
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: Text(
-          _menuItems[_selectedIndex].label,
+          title,
           style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18),
         ),
       ),
@@ -826,7 +946,7 @@ class _DashboardPageState extends State<DashboardPage> {
         onPressed: _showCreateRideDialog,
         child: const Icon(Icons.add_rounded),
       ),
-      body: _buildTabbedContent(),
+      body: _buildBody(),
     );
   }
 

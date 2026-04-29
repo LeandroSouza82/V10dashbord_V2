@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/ride_model.dart';
 
@@ -12,14 +13,27 @@ class DashboardRepository {
   /// Fetches all rides with a left join on the profiles table.
   /// Ordered by creation date (descending) to show the most recent first.
   Future<List<RideModel>> fetchRides() async {
-    final response = await _client
-        .from('rides')
-        .select('*, profiles!left(first_name, last_name)')
-        .order('created_at', ascending: false);
+    try {
+      final response = await _client
+          .from('rides')
+          .select('*, profiles!left(first_name, last_name)')
+          .order('created_at', ascending: false);
 
-    return (response as List)
-        .map((json) => RideModel.fromJson(json as Map<String, dynamic>))
-        .toList();
+
+      final list = response as List;
+      return list.map((json) {
+        try {
+          return RideModel.fromJson(json as Map<String, dynamic>);
+        } catch (e) {
+          debugPrint('Dashboard Repo: Error parsing ride: $e');
+          // Return a fallback or skip (returning null and filtering is safer)
+          return null;
+        }
+      }).whereType<RideModel>().toList();
+    } catch (e) {
+      debugPrint('Dashboard Repo: fetchRides failed: $e');
+      rethrow;
+    }
   }
 
   /// Subscribes to changes in the 'rides' table using Supabase Real-time.
@@ -40,6 +54,8 @@ class DashboardRepository {
     required String serviceType,
     String? observations,
     String? driverId,
+    bool isFrotista = false,
+    String? clientName,
   }) async {
     await _client.from('rides').insert({
       'pickup_address': address.trim(),
@@ -48,6 +64,8 @@ class DashboardRepository {
       'observations': observations?.trim(),
       'driver_id': driverId,
       'status': 'pending',
+      'is_frotista': isFrotista,
+      'client_name': clientName?.trim(),
     });
   }
 
@@ -56,17 +74,52 @@ class DashboardRepository {
   Future<List<Map<String, dynamic>>> fetchDrivers() async {
     final response = await _client
         .from('profiles')
-        .select('id, first_name, last_name')
+        .select('id, first_name, last_name, is_frotista')
         .order('first_name');
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Assigns a specific driver to a pending ride.
-  /// Updates the status to 'assigned' automatically.
+  /// Updates the driver assigned to a ride without changing its status.
+  /// Used for preparing assignments in the "Despacho" tab.
   Future<void> assignDriver(String rideId, String driverId) async {
     await _client.from('rides').update({
       'driver_id': driverId,
-      'status': 'assigned',
     }).eq('id', rideId);
+  }
+
+  /// Updates the status of multiple rides at once.
+  /// Used for the "Send All" functionality in the Dashboard.
+  Future<void> updateMultipleRidesStatus(List<String> ids, String newStatus) async {
+    await _client.from('rides').update({
+      'status': newStatus,
+    }).inFilter('id', ids);
+  }
+
+  /// Updates the fleet status of a driver.
+  Future<void> updateDriverFleetStatus(String driverId, bool isFleet) async {
+    await _client.from('profiles').update({
+      'is_frotista': isFleet,
+    }).eq('id', driverId);
+  }
+
+  /// Fetches a list of recent unique pickup addresses for autocomplete.
+  Future<List<String>> fetchDistinctAddresses() async {
+    final response = await _client
+        .from('rides')
+        .select('pickup_address')
+        .order('created_at', ascending: false)
+        .limit(1000); // Limit to recent to avoid massive payloads
+        
+    final addresses = (response as List)
+        .map((r) => r['pickup_address']?.toString())
+        .where((a) => a != null)
+        .map((a) => (a ?? '').trim())
+        .where((a) => a.isNotEmpty)
+        .toSet()
+        .toList();
+        
+    // Sort alphabetically
+    addresses.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return addresses;
   }
 }
