@@ -19,10 +19,8 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
   final _clientNameCtrl = TextEditingController();
   
   String _serviceType = 'Entrega';
-  String? _selectedDriverId;
   bool _isSaving = false;
   bool _isFleet = true;
-  bool _loadingDrivers = true;
   final FocusNode _addressFocus = FocusNode();
   bool _isSelecting = false;
 
@@ -35,13 +33,9 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
   }
 
   Future<void> _loadData() async {
-    if (widget.controller.drivers.isEmpty) {
-      await widget.controller.fetchDrivers();
-    }
     if (widget.controller.addresses.isEmpty) {
       await widget.controller.fetchAddresses();
     }
-    if (mounted) setState(() => _loadingDrivers = false);
   }
 
   Future<void> _submit() async {
@@ -56,7 +50,6 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       value: value,
       serviceType: _serviceType,
       observations: _obsCtrl.text.trim().isEmpty ? null : _obsCtrl.text.trim(),
-      driverId: _selectedDriverId,
       isFrotista: _isFleet,
       clientName: _isFleet ? _clientNameCtrl.text.trim() : null,
     );
@@ -340,23 +333,6 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           const SizedBox(height: 16),
         ],
 
-        Text('Atribuir a Motorista (Opcional)', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontSize: 13)),
-        const SizedBox(height: 8),
-        _loadingDrivers
-            ? const Center(child: Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))))
-            : DropdownButtonFormField<String?>(
-                initialValue: _selectedDriverId,
-                decoration: _inputDeco(theme, 'Nenhum — disponível para freelancers', Icons.person_outline_rounded),
-                isExpanded: true,
-                items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Nenhum — disponível para freelancers', style: TextStyle(fontSize: 14))),
-                  ...widget.controller.drivers.map((d) => DropdownMenuItem<String?>(
-                        value: d['id'] as String,
-                        child: Text(_driverName(d), style: const TextStyle(fontSize: 14)),
-                      )),
-                ],
-                onChanged: (v) => setState(() => _selectedDriverId = v),
-              ),
         const SizedBox(height: 16),
 
         TextFormField(

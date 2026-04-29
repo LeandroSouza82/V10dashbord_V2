@@ -12,6 +12,7 @@ class RideModel {
   final String? driverLastName;
   final String serviceType;
   final String? observations;
+  final String? clientName;
 
   const RideModel({
     required this.id,
@@ -27,6 +28,7 @@ class RideModel {
     this.driverLastName,
     this.serviceType = 'Entrega',
     this.observations,
+    this.clientName,
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
@@ -52,6 +54,7 @@ class RideModel {
       driverLastName: profiles?['last_name']?.toString(),
       serviceType: (json['service_type'] ?? 'Entrega').toString(),
       observations: json['observations']?.toString(),
+      clientName: (json['client_name'] ?? json['passenger_name'])?.toString(),
     );
   }
 
@@ -67,6 +70,7 @@ class RideModel {
       'failure_reason': failureReason,
       'service_type': serviceType,
       'observations': observations,
+      'client_name': clientName,
     };
   }
 

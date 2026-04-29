@@ -53,17 +53,16 @@ class DashboardRepository {
     double value = 0.0,
     required String serviceType,
     String? observations,
-    String? driverId,
     bool isFrotista = false,
     String? clientName,
   }) async {
     await _client.from('rides').insert({
       'pickup_address': address.trim(),
       'driver_value': value,
-      'service_type': serviceType.trim().toLowerCase(), // Standardization to lowercase
+      'service_type': serviceType.trim().toLowerCase(),
       'observations': observations?.trim(),
-      'driver_id': driverId,
-      'status': 'pending',
+      'driver_id': null, // Forces ride to stay in dispatch
+      'status': 'pending', // Standard initial status
       'is_frotista': isFrotista,
       'client_name': clientName?.trim(),
     });
@@ -93,6 +92,16 @@ class DashboardRepository {
     await _client.from('rides').update({
       'status': newStatus,
     }).inFilter('id', ids);
+  }
+
+  /// Deletes a specific ride.
+  Future<void> deleteRide(String id) async {
+    await _client.from('rides').delete().eq('id', id);
+  }
+
+  /// Updates a specific ride's data.
+  Future<void> updateRide(String id, Map<String, dynamic> data) async {
+    await _client.from('rides').update(data).eq('id', id);
   }
 
   /// Updates the fleet status of a driver.

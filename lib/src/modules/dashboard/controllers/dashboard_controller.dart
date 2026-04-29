@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/ride_model.dart';
 import '../repository/dashboard_repository.dart';
 
@@ -136,7 +137,6 @@ class DashboardController extends ChangeNotifier {
     double value = 0.0,
     required String serviceType,
     String? observations,
-    String? driverId,
     bool isFrotista = false,
     String? clientName,
   }) async {
@@ -146,7 +146,6 @@ class DashboardController extends ChangeNotifier {
         value: value,
         serviceType: serviceType,
         observations: observations,
-        driverId: driverId,
         isFrotista: isFrotista,
         clientName: clientName,
       );
@@ -257,6 +256,52 @@ class DashboardController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Error updating driver fleet status: $e');
       return false;
+    }
+  }
+
+  /// Deletes a specific ride record.
+  Future<bool> deleteRide(String id) async {
+    try {
+      await _repository.deleteRide(id);
+      return true;
+    } catch (e) {
+      debugPrint('Error deleting ride: $e');
+      return false;
+    }
+  }
+
+  /// Updates a specific ride's data.
+  Future<bool> updateRide(String id, Map<String, dynamic> data) async {
+    try {
+      await _repository.updateRide(id, data);
+      return true;
+    } catch (e) {
+      debugPrint('Error updating ride: $e');
+      return false;
+    }
+  }
+
+  /// Generates and opens a WhatsApp report with all pending rides.
+  Future<void> sendWhatsAppReport() async {
+    final pending = pendingRidesList;
+    if (pending.isEmpty) return;
+
+    String message = '*📋 RELATÓRIO DE DESPACHO V10*\n';
+    message += 'Data: ${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}\n\n';
+
+    for (final r in pending) {
+      message += '*📍 Nova Corrida*\n';
+      message += '👤 *Cliente:* ${r.clientName ?? 'Não informado'}\n';
+      message += '🏠 *Endereço:* ${r.pickupAddress ?? 'Não informado'}\n';
+      message += '📝 *Obs:* ${r.observations ?? 'Sem observação'}\n';
+      message += '------------------\n';
+    }
+
+    final encodedMessage = Uri.encodeComponent(message);
+    final url = Uri.parse('https://wa.me/?text=$encodedMessage');
+
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
     }
   }
 
