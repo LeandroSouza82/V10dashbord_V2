@@ -3,18 +3,22 @@ import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ride_model.dart';
-import '../repository/dashboard_repository.dart';
+import '../models/driver_model.dart';
+import '../repository/rides_repository.dart';
+import '../repository/drivers_repository.dart';
 
-/// Controller that manages the state of the Dashboard.
-/// Uses [ChangeNotifier] to notify the UI about updates.
 class DashboardController extends ChangeNotifier {
-  final DashboardRepository _repository;
+  final RidesRepository _ridesRepository;
+  final DriversRepository _driversRepository;
 
-  DashboardController({DashboardRepository? repository})
-      : _repository = repository ?? DashboardRepository();
+  DashboardController({
+    RidesRepository? ridesRepository,
+    DriversRepository? driversRepository,
+  })  : _ridesRepository = ridesRepository ?? RidesRepository(),
+        _driversRepository = driversRepository ?? DriversRepository();
 
   List<RideModel> _rides = [];
-  List<Map<String, dynamic>> _drivers = [];
+  List<DriverModel> _drivers = [];
   List<String> _addresses = [];
   bool _isLoading = false;
   bool _isLoadingDrivers = false;
@@ -23,6 +27,7 @@ class DashboardController extends ChangeNotifier {
   String _searchQuery = '';
   String? _selectedDriverId;
   StreamSubscription? _ridesSubscription;
+  StreamSubscription? _driversSubscription;
   static const _kDriverKey = 'v10_selected_driver_id';
 
   // ─── State Getters ───
@@ -50,17 +55,17 @@ class DashboardController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isLoadingDrivers => _isLoadingDrivers;
   bool get isLoadingAddresses => _isLoadingAddresses;
-  List<Map<String, dynamic>> get drivers => _drivers;
+  List<DriverModel> get drivers => _drivers;
   List<String> get addresses => _addresses;
   String? get error => _error;
   String get searchQuery => _searchQuery;
   String? get selectedDriverId => _selectedDriverId;
   
   /// Returns the actual driver object if one is selected.
-  Map<String, dynamic>? get selectedDriver {
+  DriverModel? get selectedDriver {
     if (_selectedDriverId == null) return null;
     try {
-      return _drivers.firstWhere((d) => d['id'] == _selectedDriverId);
+      return _drivers.firstWhere((d) => d.id == _selectedDriverId);
     } catch (_) {
       return null;
     }
@@ -133,10 +138,13 @@ class DashboardController extends ChangeNotifier {
 
   // ─── Real-Time Integration ───
 
+  /// Initializes the real-time subscription to both 'rides' and 'profiles' tables.
+  Future<void> startListening() async {
+    await startListeningRides();
+    await startListeningDrivers();
+  }
+
   /// Initializes the real-time subscription to the 'rides' table.
-  /// Updates the local [_rides] list automatically whenever changes occur in the database.
-  /// Initializes the real-time subscription to the 'rides' table.
-  /// Updates the local [_rides] list automatically whenever changes occur in the database.
   Future<void> startListeningRides() async {
     _isLoading = true;
     _error = null;
@@ -145,7 +153,7 @@ class DashboardController extends ChangeNotifier {
     try {
       debugPrint('Dashboard: Iniciando busca de corridas...');
       // 1. Initial fetch to populate UI immediately with joined data
-      _rides = await _repository.fetchRides().timeout(const Duration(seconds: 15));
+      _rides = await _ridesRepository.fetchRides().timeout(const Duration(seconds: 15));
       debugPrint('Dashboard: ${_rides.length} corridas carregadas inicialmente.');
       _isLoading = false;
       notifyListeners();
@@ -159,7 +167,7 @@ class DashboardController extends ChangeNotifier {
 
     // 2. Subscribe to changes for real-time updates
     _ridesSubscription?.cancel();
-    _ridesSubscription = _repository.subscribeToRides().listen(
+    _ridesSubscription = _ridesRepository.subscribeToRides().listen(
       (data) {
         try {
           _rides = data.map((json) {
@@ -188,6 +196,34 @@ class DashboardController extends ChangeNotifier {
     _loadPersistedDriver();
   }
 
+  /// Initializes the real-time subscription to the 'profiles' (drivers) table.
+  Future<void> startListeningDrivers() async {
+    _isLoadingDrivers = true;
+    notifyListeners();
+
+    try {
+      // 1. Initial fetch
+      final rawData = await _driversRepository.fetchDrivers().timeout(const Duration(seconds: 10));
+      _drivers = rawData.map((json) => DriverModel.fromMap(json)).toList();
+      _isLoadingDrivers = false;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Dashboard: Error initial fetch drivers: $e');
+      _isLoadingDrivers = false;
+      notifyListeners();
+    }
+
+    // 2. Real-time subscription
+    _driversSubscription?.cancel();
+    _driversSubscription = _driversRepository.subscribeToDrivers().listen(
+      (data) {
+        _drivers = data.map((json) => DriverModel.fromMap(json)).toList();
+        notifyListeners();
+      },
+      onError: (e) => debugPrint('Dashboard: Driver Stream Error: $e'),
+    );
+  }
+
   // ─── Ride Operations ───
 
   /// Creates a new ride by delegating to the repository.
@@ -205,7 +241,7 @@ class DashboardController extends ChangeNotifier {
     double? pickupLng,
   }) async {
     try {
-      await _repository.createRide(
+      await _ridesRepository.createRide(
         address: address,
         value: value,
         serviceType: serviceType,
@@ -234,13 +270,15 @@ class DashboardController extends ChangeNotifier {
   }
 
   /// Fetches the list of available drivers for assignment.
-  Future<List<Map<String, dynamic>>> fetchDrivers() async {
+  Future<List<DriverModel>> fetchDrivers() async {
     _isLoadingDrivers = true;
     notifyListeners();
     try {
       debugPrint('Dashboard: Buscando motoristas...');
-      _drivers = await _repository.fetchDrivers().timeout(const Duration(seconds: 10));
-      debugPrint('Dashboard: ${_drivers.length} motoristas carregados.');
+      final rawData = await _driversRepository.fetchDrivers().timeout(const Duration(seconds: 10));
+      
+      _drivers = rawData.map((json) => DriverModel.fromMap(json)).toList();
+
       _isLoadingDrivers = false;
       notifyListeners();
       return _drivers;
@@ -248,7 +286,7 @@ class DashboardController extends ChangeNotifier {
       debugPrint('Dashboard Error (fetchDrivers): $e');
       _isLoadingDrivers = false;
       notifyListeners();
-      rethrow;
+      return [];
     }
   }
 
@@ -260,7 +298,7 @@ class DashboardController extends ChangeNotifier {
     notifyListeners();
     try {
       debugPrint('Dashboard: Buscando endereços históricos...');
-      _addresses = await _repository.fetchDistinctAddresses().timeout(const Duration(seconds: 10));
+      _addresses = await _ridesRepository.fetchDistinctAddresses().timeout(const Duration(seconds: 10));
       debugPrint('Dashboard: ${_addresses.length} endereços em cache.');
       _isLoadingAddresses = false;
       notifyListeners();
@@ -277,7 +315,7 @@ class DashboardController extends ChangeNotifier {
   /// Returns [true] on success.
   Future<bool> assignDriver(String rideId, String driverId) async {
     try {
-      await _repository.assignDriver(rideId, driverId);
+      await _ridesRepository.assignDriver(rideId, driverId);
       return true;
     } catch (e) {
       debugPrint('Error assigning driver: $e');
@@ -297,10 +335,10 @@ class DashboardController extends ChangeNotifier {
 
     try {
       if (assignedIds.isNotEmpty) {
-        await _repository.updateMultipleRidesStatus(assignedIds, 'assigned');
+        await _ridesRepository.updateMultipleRidesStatus(assignedIds, 'assigned');
       }
       if (searchingIds.isNotEmpty) {
-        await _repository.updateMultipleRidesStatus(searchingIds, 'searching');
+        await _ridesRepository.updateMultipleRidesStatus(searchingIds, 'searching');
       }
       return true;
     } catch (e) {
@@ -312,17 +350,10 @@ class DashboardController extends ChangeNotifier {
   /// Toggles the company status of a driver.
   Future<bool> toggleDriverCompanyStatus(String driverId, bool isCompany) async {
     try {
-      await _repository.updateDriverCompanyStatus(driverId, isCompany);
-      
-      // Update local state
-      final index = _drivers.indexWhere((d) => d['id'] == driverId);
-      if (index != -1) {
-        _drivers[index]['is_company_driver'] = isCompany;
-        notifyListeners();
-      }
+      await _driversRepository.updateDriverCompanyStatus(driverId, isCompany);
       return true;
     } catch (e) {
-      debugPrint('Error updating driver company status: $e');
+      print('>>> ERRO CRÍTICO NO SUPABASE: ${e.toString()}');
       return false;
     }
   }
@@ -330,7 +361,7 @@ class DashboardController extends ChangeNotifier {
   /// Deletes a specific ride record.
   Future<bool> deleteRide(String id) async {
     try {
-      await _repository.deleteRide(id);
+      await _ridesRepository.deleteRide(id);
       return true;
     } catch (e) {
       debugPrint('Error deleting ride: $e');
@@ -341,7 +372,7 @@ class DashboardController extends ChangeNotifier {
   /// Updates a specific ride's data.
   Future<bool> updateRide(String id, Map<String, dynamic> data) async {
     try {
-      await _repository.updateRide(id, data);
+      await _ridesRepository.updateRide(id, data);
       return true;
     } catch (e) {
       debugPrint('Error updating ride: $e');
@@ -376,6 +407,7 @@ class DashboardController extends ChangeNotifier {
   @override
   void dispose() {
     _ridesSubscription?.cancel();
+    _driversSubscription?.cancel();
     super.dispose();
   }
 }

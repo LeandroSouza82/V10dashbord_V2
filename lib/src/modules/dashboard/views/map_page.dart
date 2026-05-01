@@ -28,7 +28,7 @@ class _MapPageState extends State<MapPage> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final drivers = widget.controller.drivers.where((d) => d['lat'] != null && d['lng'] != null).toList();
+        final drivers = widget.controller.drivers.where((d) => d.lat != null && d.lng != null).toList();
 
         return FlutterMap(
           mapController: _mapController,
@@ -46,10 +46,10 @@ class _MapPageState extends State<MapPage> {
             ),
             MarkerLayer(
               markers: drivers.map((d) {
-                final lat = (d['lat'] as num).toDouble();
-                final lng = (d['lng'] as num).toDouble();
-                final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
-                final isCompany = d['is_company_driver'] == true;
+                final lat = d.lat!;
+                final lng = d.lng!;
+                final name = d.fullName;
+                final isCompany = d.isCompanyDriver;
 
                 return Marker(
                   point: LatLng(lat, lng),

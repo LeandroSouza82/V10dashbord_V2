@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../models/ride_model.dart';
+import '../../models/driver_model.dart';
 
 class RideDispatchCard extends StatelessWidget {
   final RideModel ride;
-  final List<Map<String, dynamic>> drivers;
+  final List<DriverModel> drivers;
   final Function(String) onAssign;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -216,7 +217,7 @@ class RideDispatchCard extends StatelessWidget {
                     child: DropdownButton<String?>(
                       isExpanded: true,
                       isDense: true,
-                      value: drivers.any((d) => d['id']?.toString() == ride.driverId) ? ride.driverId : null,
+                      value: drivers.any((d) => d.id == ride.driverId) ? ride.driverId : null,
                       hint: const Text(
                         'Nenhum Motorista', 
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFDD6B20))
@@ -227,10 +228,9 @@ class RideDispatchCard extends StatelessWidget {
                           child: Text('Nenhum Motorista', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
                         ),
                         ...drivers.map((d) {
-                          final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
                           return DropdownMenuItem<String?>(
-                            value: d['id']?.toString(),
-                            child: Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            value: d.id,
+                            child: Text(d.fullName, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                           );
                         }),
                       ],

@@ -83,11 +83,19 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     setState(() => _isCalculating = true);
     
     try {
-      final pPos = _isHubMode && widget.settingsController?.baseLat != null
-          ? {'lat': widget.settingsController!.baseLat!, 'lng': widget.settingsController!.baseLng!}
-          : await MapboxService.geocode(pickup);
+      final lowerPickup = pickup.toLowerCase();
+      final hasCentralCoords = widget.settingsController?.baseLat != null && widget.settingsController?.baseLng != null;
+
+      Map<String, double>? pPos;
+      Map<String, double>? dPos;
+
+      if ((_isHubMode || lowerPickup.contains('central')) && hasCentralCoords) {
+        pPos = {'lat': widget.settingsController!.baseLat!, 'lng': widget.settingsController!.baseLng!};
+      } else {
+        pPos = await MapboxService.geocode(pickup);
+      }
           
-      final dPos = await MapboxService.geocode(delivery);
+      dPos = await MapboxService.geocode(delivery);
 
       if (pPos != null && dPos != null) {
         final distance = Geolocator.distanceBetween(
@@ -129,9 +137,16 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       Map<String, double>? dPos;
       
       try {
-        pPos = _isHubMode && widget.settingsController?.baseLat != null
-            ? {'lat': widget.settingsController!.baseLat!, 'lng': widget.settingsController!.baseLng!}
-            : await MapboxService.geocode(pickupAddress);
+        final lowerPickup = pickupAddress.toLowerCase();
+        final hasCentralCoords = widget.settingsController?.baseLat != null && widget.settingsController?.baseLng != null;
+
+        // Se for "Central" ou modo Hub estiver ativo, usa as coordenadas salvas
+        if ((_isHubMode || lowerPickup.contains('central')) && hasCentralCoords) {
+          pPos = {'lat': widget.settingsController!.baseLat!, 'lng': widget.settingsController!.baseLng!};
+          print('>>> [GEO] Ignorando geocoding: Usando coordenadas da Central salvas nas configurações.');
+        } else {
+          pPos = await MapboxService.geocode(pickupAddress);
+        }
             
         dPos = await MapboxService.geocode(deliveryAddress);
       } catch (e) {
@@ -151,16 +166,17 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
         if (mounted && _isGeocoding) setState(() => _isGeocoding = false);
       }
 
+      // Se falhar, avisamos mas permitimos continuar (conforme pedido)
       if (pPos == null || dPos == null) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Erro: Não foi possível localizar as coordenadas dos endereços fornecidos.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        setState(() => _isSaving = false);
-        return;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Atenção: Não encontramos o ponto exato. Verifique o número da casa ou tente uma rua próxima.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
       }
 
       final valueText = _valueCtrl.text.trim();
@@ -171,8 +187,8 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
         ok = await widget.controller.updateRide(widget.ride!.id, {
           'pickup_address': pickupAddress,
           'delivery_address': deliveryAddress,
-          'pickup_lat': pPos['lat'],
-          'pickup_lng': pPos['lng'],
+          'pickup_lat': pPos?['lat'],
+          'pickup_lng': pPos?['lng'],
           // Adicionar destino lat/lng se a tabela suportar futuramente
           'driver_value': value,
           'service_type': _serviceType.trim().toLowerCase(),
@@ -191,8 +207,8 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           clientName: _isDirectDispatch ? _clientNameCtrl.text.trim() : null,
           driverId: _isDirectDispatch ? _selectedDriverId : null,
           status: _isDirectDispatch ? 'despachada' : 'pending',
-          pickupLat: pPos['lat'],
-          pickupLng: pPos['lng'],
+          pickupLat: pPos?['lat'],
+          pickupLng: pPos?['lng'],
         );
       }
 
@@ -231,11 +247,6 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     super.dispose();
   }
 
-  String _driverName(Map<String, dynamic> d) {
-    final first = d['first_name'] ?? '';
-    final last = d['last_name'] ?? '';
-    return '$first $last'.trim();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -536,7 +547,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           ListenableBuilder(
             listenable: widget.controller,
             builder: (context, _) {
-              final companyDrivers = widget.controller.drivers.where((d) => d['is_company_driver'] == true).toList();
+              final companyDrivers = widget.controller.drivers.where((d) => d.isCompanyDriver).toList();
               if (companyDrivers.isEmpty && widget.controller.isLoadingDrivers) return const Center(child: LinearProgressIndicator());
               if (companyDrivers.isEmpty) {
                 return Container(
@@ -570,8 +581,8 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
                     hint: const Text('Selecione um motorista...'),
                     items: companyDrivers.map((d) {
                       return DropdownMenuItem<String>(
-                        value: d['id'].toString(),
-                        child: Text(_driverName(d)),
+                        value: d.id,
+                        child: Text(d.fullName),
                       );
                     }).toList(),
                     onChanged: (val) => setState(() => _selectedDriverId = val),

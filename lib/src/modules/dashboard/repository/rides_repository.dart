@@ -2,12 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/ride_model.dart';
 
-/// Repository responsible for data operations related to the Dashboard.
+/// Repository responsible for data operations related to Rides.
 /// Handles fetching, real-time subscriptions, and creating/updating rides.
-class DashboardRepository {
+class RidesRepository {
   final SupabaseClient _client;
 
-  DashboardRepository({SupabaseClient? client})
+  RidesRepository({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
 
   /// Fetches all rides with a left join on the profiles table.
@@ -25,13 +25,13 @@ class DashboardRepository {
         try {
           return RideModel.fromJson(json as Map<String, dynamic>);
         } catch (e) {
-          debugPrint('Dashboard Repo: Error parsing ride: $e');
+          debugPrint('Rides Repo: Error parsing ride: $e');
           // Return a fallback or skip (returning null and filtering is safer)
           return null;
         }
       }).whereType<RideModel>().toList();
     } catch (e) {
-      debugPrint('Dashboard Repo: fetchRides failed: $e');
+      debugPrint('Rides Repo: fetchRides failed: $e');
       rethrow;
     }
   }
@@ -74,16 +74,6 @@ class DashboardRepository {
     });
   }
 
-  /// Retrieves the list of available drivers (profiles) from the database.
-  /// Returns ID and full name components.
-  Future<List<Map<String, dynamic>>> fetchDrivers() async {
-    final response = await _client
-        .from('profiles')
-        .select('id, first_name, last_name, is_company_driver')
-        .order('first_name');
-    return List<Map<String, dynamic>>.from(response);
-  }
-
   /// Updates the driver assigned to a ride without changing its status.
   /// Used for preparing assignments in the "Despacho" tab.
   Future<void> assignDriver(String rideId, String driverId) async {
@@ -110,13 +100,6 @@ class DashboardRepository {
     await _client.from('rides').update(data).eq('id', id);
   }
 
-  /// Updates the company status of a driver.
-  Future<void> updateDriverCompanyStatus(String driverId, bool isCompany) async {
-    await _client.from('profiles').update({
-      'is_company_driver': isCompany,
-    }).eq('id', driverId);
-  }
-
   /// Fetches a list of recent unique pickup addresses for autocomplete.
   Future<List<String>> fetchDistinctAddresses() async {
     final response = await _client
@@ -136,5 +119,35 @@ class DashboardRepository {
     // Sort alphabetically
     addresses.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return addresses;
+  }
+
+  // ─── Logistics Config ───
+
+  /// Fetches the global logistics configuration (Hub settings).
+  Future<Map<String, dynamic>?> fetchLogisticsConfig() async {
+    try {
+      final response = await _client
+          .from('logistics_config')
+          .select()
+          .maybeSingle();
+      return response;
+    } catch (e) {
+      debugPrint('Rides Repo: fetchLogisticsConfig failed: $e');
+      return null;
+    }
+  }
+
+  /// Updates the global logistics configuration.
+  Future<void> updateLogisticsConfig(Map<String, dynamic> data) async {
+    try {
+      // Tenta atualizar o registro existente (geralmente há apenas um)
+      await _client.from('logistics_config').upsert({
+        'id': 1, // Assumindo ID fixo para configuração global
+        ...data,
+      });
+    } catch (e) {
+      debugPrint('Rides Repo: updateLogisticsConfig failed: $e');
+      rethrow;
+    }
   }
 }

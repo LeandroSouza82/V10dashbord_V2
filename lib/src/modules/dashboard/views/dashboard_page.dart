@@ -35,9 +35,11 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
-    // Start listening to real-time updates and fetch drivers list.
-    _controller.startListeningRides();
-    _controller.fetchDrivers();
+    _initAsync();
+  }
+
+  Future<void> _initAsync() async {
+    await _controller.startListening();
   }
 
   @override
@@ -401,12 +403,11 @@ class _DashboardPageState extends State<DashboardPage> {
                                             child: Text('Nenhum', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
                                           ),
                                           ..._controller.drivers
-                                              .where((d) => d['is_company_driver'] == false)
+                                              .where((d) => !d.isCompanyDriver)
                                               .map((d) {
-                                            final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
                                             return DropdownMenuItem<String?>(
-                                              value: d['id']?.toString(),
-                                              child: Text(name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                                              value: d.id,
+                                              child: Text(d.fullName, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
                                             );
                                           }),
                                         ],
@@ -557,7 +558,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 Text(_controller.error ?? 'Erro desconhecido', style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _controller.startListeningRides,
+                  onPressed: _controller.startListening,
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('Tentar novamente'),
                 ),
@@ -878,8 +879,8 @@ class _DashboardPageState extends State<DashboardPage> {
                   itemCount: drivers.length,
                   itemBuilder: (context, index) {
                     final d = drivers[index];
-                    final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
-                    final isCompany = d['is_company_driver'] == true;
+                    final name = d.fullName;
+                    final isCompany = d.isCompanyDriver; 
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -915,7 +916,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      isCompany ? 'Motorista da Empresa' : 'Freelancer',
+                                      isCompany ? 'Empresa' : 'Freelancer',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
@@ -955,7 +956,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                     value: isCompany,
                                     activeThumbColor: const Color(0xFF3182CE),
                                     onChanged: (val) async {
-                                      final ok = await _controller.toggleDriverCompanyStatus(d['id'] as String, val);
+                                      final ok = await _controller.toggleDriverCompanyStatus(d.id, val);
                                       if (!context.mounted) return;
                                       if (ok) {
                                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1078,6 +1079,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+
   Widget _buildGlobalDriverFilter() {
     return ListenableBuilder(
       listenable: _controller,
@@ -1112,10 +1114,9 @@ class _DashboardPageState extends State<DashboardPage> {
                       child: Text('Todos Motoristas'),
                     ),
                     ...drivers.map((d) {
-                      final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
                       return DropdownMenuItem<String?>(
-                        value: d['id'].toString(),
-                        child: Text(name),
+                        value: d.id,
+                        child: Text(d.fullName),
                       );
                     }),
                   ],

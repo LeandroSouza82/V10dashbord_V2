@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'src/core/constants/supabase_config.dart';
 import 'src/modules/dashboard/views/dashboard_page.dart';
 
 /// Entry point for the V10 Dashboard application.
@@ -12,9 +13,8 @@ void main() async {
 
   // Initialize Supabase client
   await Supabase.initialize(
-    url: 'https://jribfmilbdzxisaajqgm.supabase.co',
-    anonKey:
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpyaWJmbWlsYmR6eGlzYWFqcWdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwODc3MDAsImV4cCI6MjA5MTY2MzcwMH0.-xEm66r646ujc1SgPqzvFjkS613Nljixacy5sZMdX3I',
+    url: SupabaseConfig.url,
+    anonKey: SupabaseConfig.anonKey,
   );
 
   runApp(const V10DashboardApp());
