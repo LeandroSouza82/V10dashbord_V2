@@ -13,6 +13,9 @@ class RideModel {
   final String serviceType;
   final String? observations;
   final String? clientName;
+  final String? deliveryAddress;
+  final double pickupLat;
+  final double pickupLng;
 
   const RideModel({
     required this.id,
@@ -29,6 +32,9 @@ class RideModel {
     this.serviceType = 'Entrega',
     this.observations,
     this.clientName,
+    this.deliveryAddress,
+    this.pickupLat = 0.0,
+    this.pickupLng = 0.0,
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
@@ -55,6 +61,9 @@ class RideModel {
       serviceType: (json['service_type'] ?? 'Entrega').toString(),
       observations: json['observations']?.toString(),
       clientName: (json['client_name'] ?? json['passenger_name'])?.toString(),
+      deliveryAddress: json['delivery_address']?.toString(),
+      pickupLat: _toDouble(json['pickup_lat']),
+      pickupLng: _toDouble(json['pickup_lng']),
     );
   }
 
@@ -71,6 +80,9 @@ class RideModel {
       'service_type': serviceType,
       'observations': observations,
       'client_name': clientName,
+      'delivery_address': deliveryAddress,
+      'pickup_lat': pickupLat,
+      'pickup_lng': pickupLng,
     };
   }
 

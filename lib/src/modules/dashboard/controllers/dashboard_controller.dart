@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ride_model.dart';
 import '../repository/dashboard_repository.dart';
 
@@ -20,16 +21,26 @@ class DashboardController extends ChangeNotifier {
   bool _isLoadingAddresses = false;
   String? _error;
   String _searchQuery = '';
+  String? _selectedDriverId;
   StreamSubscription? _ridesSubscription;
+  static const _kDriverKey = 'v10_selected_driver_id';
 
   // ─── State Getters ───
 
   /// Returns the list of rides, applying an in-memory filter if [searchQuery] is present.
   /// The filtering is case-insensitive and checks both the pickup address and the driver's name.
   List<RideModel> get rides {
-    if (_searchQuery.isEmpty) return _rides;
+    List<RideModel> list = _rides;
+    
+    // Filter by selected driver if applicable
+    if (_selectedDriverId != null) {
+      list = list.where((r) => r.driverId == _selectedDriverId).toList();
+    }
+
+    if (_searchQuery.isEmpty) return list;
+    
     final q = _searchQuery.toLowerCase();
-    return _rides.where((r) {
+    return list.where((r) {
       final address = (r.pickupAddress ?? '').toLowerCase();
       final driver = r.driverFullName.toLowerCase();
       return address.contains(q) || driver.contains(q);
@@ -43,13 +54,59 @@ class DashboardController extends ChangeNotifier {
   List<String> get addresses => _addresses;
   String? get error => _error;
   String get searchQuery => _searchQuery;
+  String? get selectedDriverId => _selectedDriverId;
+  
+  /// Returns the actual driver object if one is selected.
+  Map<String, dynamic>? get selectedDriver {
+    if (_selectedDriverId == null) return null;
+    try {
+      return _drivers.firstWhere((d) => d['id'] == _selectedDriverId);
+    } catch (_) {
+      return null;
+    }
+  }
 
   // ─── Search Logic ───
+
+  // ─── Filter Logic ───
+  
+  /// Updates the driver filter and persists it.
+  Future<void> updateSelectedDriver(String? driverId) async {
+    _selectedDriverId = driverId;
+    notifyListeners();
+    
+    final prefs = await SharedPreferences.getInstance();
+    if (driverId == null) {
+      await prefs.remove(_kDriverKey);
+    } else {
+      await prefs.setString(_kDriverKey, driverId);
+    }
+  }
+
+  /// Clears both search and driver filter.
+  void clearFilters() {
+    _searchQuery = '';
+    updateSelectedDriver(null);
+  }
 
   /// Updates the current search query and triggers a UI update.
   void updateSearchQuery(String query) {
     _searchQuery = query;
     notifyListeners();
+  }
+
+  /// Internal: Loads the persisted driver from cache.
+  Future<void> _loadPersistedDriver() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString(_kDriverKey);
+      if (id != null) {
+        _selectedDriverId = id;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Error loading persisted driver: $e');
+    }
   }
 
   // ─── KPIs (Key Performance Indicators) ───
@@ -72,7 +129,7 @@ class DashboardController extends ChangeNotifier {
   /// Returns a filtered list containing only rides with 'pending' status.
   /// Useful for the "Despacho" (Dispatch) tab.
   List<RideModel> get pendingRidesList =>
-      _rides.where((r) => r.status == 'pending').toList();
+      _rides.where((r) => r.status != 'completed' && r.failureReason == null).toList();
 
   // ─── Real-Time Integration ───
 
@@ -126,6 +183,9 @@ class DashboardController extends ChangeNotifier {
         notifyListeners();
       },
     );
+    
+    // 3. Load persisted settings
+    _loadPersistedDriver();
   }
 
   // ─── Ride Operations ───
@@ -137,8 +197,12 @@ class DashboardController extends ChangeNotifier {
     double value = 0.0,
     required String serviceType,
     String? observations,
-    bool isFrotista = false,
     String? clientName,
+    String? driverId,
+    String status = 'pending',
+    String? deliveryAddress,
+    double? pickupLat,
+    double? pickupLng,
   }) async {
     try {
       await _repository.createRide(
@@ -146,8 +210,12 @@ class DashboardController extends ChangeNotifier {
         value: value,
         serviceType: serviceType,
         observations: observations,
-        isFrotista: isFrotista,
         clientName: clientName,
+        driverId: driverId,
+        status: status,
+        deliveryAddress: deliveryAddress,
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
       );
       
       // Auto-add new address to cache if not present
@@ -241,20 +309,20 @@ class DashboardController extends ChangeNotifier {
     }
   }
 
-  /// Toggles the fleet status of a driver.
-  Future<bool> toggleDriverFleetStatus(String driverId, bool isFleet) async {
+  /// Toggles the company status of a driver.
+  Future<bool> toggleDriverCompanyStatus(String driverId, bool isCompany) async {
     try {
-      await _repository.updateDriverFleetStatus(driverId, isFleet);
+      await _repository.updateDriverCompanyStatus(driverId, isCompany);
       
       // Update local state
       final index = _drivers.indexWhere((d) => d['id'] == driverId);
       if (index != -1) {
-        _drivers[index]['is_frotista'] = isFleet;
+        _drivers[index]['is_company_driver'] = isCompany;
         notifyListeners();
       }
       return true;
     } catch (e) {
-      debugPrint('Error updating driver fleet status: $e');
+      debugPrint('Error updating driver company status: $e');
       return false;
     }
   }

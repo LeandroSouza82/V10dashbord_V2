@@ -53,18 +53,24 @@ class DashboardRepository {
     double value = 0.0,
     required String serviceType,
     String? observations,
-    bool isFrotista = false,
     String? clientName,
+    String? driverId,
+    String status = 'pending',
+    String? deliveryAddress,
+    double? pickupLat,
+    double? pickupLng,
   }) async {
     await _client.from('rides').insert({
       'pickup_address': address.trim(),
       'driver_value': value,
       'service_type': serviceType.trim().toLowerCase(),
       'observations': observations?.trim(),
-      'driver_id': null, // Forces ride to stay in dispatch
-      'status': 'pending', // Standard initial status
-      'is_frotista': isFrotista,
+      'driver_id': driverId,
+      'status': status,
       'client_name': clientName?.trim(),
+      'delivery_address': deliveryAddress?.trim(),
+      'pickup_lat': pickupLat,
+      'pickup_lng': pickupLng,
     });
   }
 
@@ -73,7 +79,7 @@ class DashboardRepository {
   Future<List<Map<String, dynamic>>> fetchDrivers() async {
     final response = await _client
         .from('profiles')
-        .select('id, first_name, last_name, is_frotista')
+        .select('id, first_name, last_name, is_company_driver')
         .order('first_name');
     return List<Map<String, dynamic>>.from(response);
   }
@@ -104,10 +110,10 @@ class DashboardRepository {
     await _client.from('rides').update(data).eq('id', id);
   }
 
-  /// Updates the fleet status of a driver.
-  Future<void> updateDriverFleetStatus(String driverId, bool isFleet) async {
+  /// Updates the company status of a driver.
+  Future<void> updateDriverCompanyStatus(String driverId, bool isCompany) async {
     await _client.from('profiles').update({
-      'is_frotista': isFleet,
+      'is_company_driver': isCompany,
     }).eq('id', driverId);
   }
 

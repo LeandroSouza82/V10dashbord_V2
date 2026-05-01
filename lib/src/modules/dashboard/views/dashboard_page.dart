@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import '../../../core/utils/responsive_layout.dart';
 import '../controllers/dashboard_controller.dart';
 import '../models/ride_model.dart';
-import 'widgets/create_ride_dialog.dart';
 import 'widgets/ride_dispatch_card.dart';
+import 'widgets/create_ride_dialog.dart';
+import '../../settings/controllers/settings_controller.dart';
+import '../../settings/views/settings_page.dart';
+import 'map_page.dart';
 
 /// Main page for the V10 Dashboard.
 /// Displays real-time metrics and the list of active/pending rides.
@@ -16,11 +19,13 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   final DashboardController _controller = DashboardController();
+  final SettingsController _settingsController = SettingsController();
   int _selectedIndex = 0;
 
   /// Sidebar menu configuration.
   static const List<_SidebarItem> _menuItems = [
     _SidebarItem(icon: Icons.dashboard_rounded, label: 'Dashboard'),
+    _SidebarItem(icon: Icons.map_rounded, label: 'Mapa'),
     _SidebarItem(icon: Icons.local_shipping_rounded, label: 'Entregas'),
     _SidebarItem(icon: Icons.people_rounded, label: 'Motoristas'),
     _SidebarItem(icon: Icons.bar_chart_rounded, label: 'Relatórios'),
@@ -39,6 +44,7 @@ class _DashboardPageState extends State<DashboardPage> {
   void dispose() {
     // Clean up resources and cancel subscriptions.
     _controller.dispose();
+    _settingsController.dispose();
     super.dispose();
   }
 
@@ -394,7 +400,9 @@ class _DashboardPageState extends State<DashboardPage> {
                                             value: null,
                                             child: Text('Nenhum', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
                                           ),
-                                          ..._controller.drivers.map((d) {
+                                          ..._controller.drivers
+                                              .where((d) => d['is_company_driver'] == false)
+                                              .map((d) {
                                             final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
                                             return DropdownMenuItem<String?>(
                                               value: d['id']?.toString(),
@@ -461,7 +469,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             Text(
                               ride.driverValue > 0
                                   ? 'R\$ ${ride.driverValue.toStringAsFixed(2)}'
-                                  : 'Frotista',
+                                  : 'Empresa',
                               style: theme.textTheme.titleLarge?.copyWith(
                                 fontSize: ride.driverValue > 0 ? 18 : 11,
                                 fontWeight: FontWeight.w800,
@@ -505,12 +513,18 @@ class _DashboardPageState extends State<DashboardPage> {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (_) => CreateRideDialog(controller: _controller),
+        builder: (_) => CreateRideDialog(
+          controller: _controller,
+          settingsController: _settingsController,
+        ),
       );
     } else {
       showDialog(
         context: context,
-        builder: (_) => CreateRideDialog(controller: _controller),
+        builder: (_) => CreateRideDialog(
+          controller: _controller,
+          settingsController: _settingsController,
+        ),
       );
     }
   }
@@ -734,10 +748,25 @@ class _DashboardPageState extends State<DashboardPage> {
                     children: pending.map((ride) {
                       return RideDispatchCard(
                         ride: ride,
+                        drivers: _controller.drivers,
+                        onAssign: (driverId) async {
+                          final ok = await _controller.assignDriver(ride.id, driverId);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(ok ? 'Motorista selecionado!' : 'Erro ao selecionar.'),
+                              backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
+                            ),
+                          );
+                        },
                         onEdit: () {
                           showDialog(
                             context: context,
-                            builder: (context) => CreateRideDialog(controller: _controller),
+                            builder: (context) => CreateRideDialog(
+                              controller: _controller,
+                              settingsController: _settingsController,
+                              ride: ride,
+                            ),
                           );
                         },
                         onDelete: () async {
@@ -850,7 +879,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   itemBuilder: (context, index) {
                     final d = drivers[index];
                     final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
-                    final isFleet = d['is_frotista'] == true;
+                    final isCompany = d['is_company_driver'] == true;
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -880,17 +909,17 @@ class _DashboardPageState extends State<DashboardPage> {
                                 Row(
                                   children: [
                                     Icon(
-                                      isFleet ? Icons.directions_car_rounded : Icons.motorcycle_rounded,
+                                      isCompany ? Icons.business_center_rounded : Icons.person_outline_rounded,
                                       size: 14,
-                                      color: isFleet ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
+                                      color: isCompany ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      isFleet ? 'Motorista da Empresa' : 'Freelancer',
+                                      isCompany ? 'Motorista da Empresa' : 'Freelancer',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
-                                        color: isFleet ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
+                                        color: isCompany ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
                                       ),
                                     ),
                                   ],
@@ -901,22 +930,60 @@ class _DashboardPageState extends State<DashboardPage> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text('Frotista', style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
-                              Switch(
-                                value: isFleet,
-                                onChanged: (val) async {
-                                  final ok = await _controller.toggleDriverFleetStatus(d['id'] as String, val);
-                                  if (!context.mounted) return;
-                                  if (ok) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Status de frotista atualizado para $name')),
-                                    );
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Erro ao atualizar status.'), backgroundColor: Color(0xFFE53E3E)),
-                                    );
-                                  }
-                                },
+                              Text(
+                                'Configuração',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Text(
+                                    isCompany ? 'Empresa' : 'Freelancer',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: isCompany ? const Color(0xFF3182CE) : const Color(0xFFDD6B20),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Switch(
+                                    value: isCompany,
+                                    activeThumbColor: const Color(0xFF3182CE),
+                                    onChanged: (val) async {
+                                      final ok = await _controller.toggleDriverCompanyStatus(d['id'] as String, val);
+                                      if (!context.mounted) return;
+                                      if (ok) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text('Configuração de $name atualizada.'),
+                                            behavior: SnackBarBehavior.floating,
+                                            backgroundColor: const Color(0xFF2D3748),
+                                          ),
+                                        );
+                                      } else {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Erro ao atualizar.'), backgroundColor: Color(0xFFE53E3E)),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  isCompany ? 'Recebe corridas diretas' : 'Recebe ofertas abertas',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontStyle: FontStyle.italic,
+                                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -938,8 +1005,12 @@ class _DashboardPageState extends State<DashboardPage> {
   // ═══════════════════════════════════════════════════════
   Widget _buildBody() {
     Widget content;
-    if (_selectedIndex == 2) {
+    if (_selectedIndex == 1) {
+      content = MapPage(controller: _controller);
+    } else if (_selectedIndex == 3) {
       content = _buildMotoristasTab();
+    } else if (_selectedIndex == 5) {
+      content = SettingsPage(controller: _settingsController);
     } else {
       content = _buildTabbedContent();
     }
@@ -951,6 +1022,16 @@ class _DashboardPageState extends State<DashboardPage> {
   // ═══════════════════════════════════════════════════════
   Widget _buildDesktop() {
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        title: const Text('V10 Logistics Dashboard', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        actions: [
+          _buildGlobalDriverFilter(),
+          const SizedBox(width: 16),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showCreateRideDialog,
         icon: const Icon(Icons.add_rounded),
@@ -979,6 +1060,10 @@ class _DashboardPageState extends State<DashboardPage> {
           title,
           style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18),
         ),
+        actions: [
+          _buildGlobalDriverFilter(),
+          const SizedBox(width: 8),
+        ],
       ),
       drawer: Drawer(
         width: 260,
@@ -990,6 +1075,57 @@ class _DashboardPageState extends State<DashboardPage> {
         child: const Icon(Icons.add_rounded),
       ),
       body: _buildBody(),
+    );
+  }
+
+  Widget _buildGlobalDriverFilter() {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final drivers = _controller.drivers;
+        if (drivers.isEmpty) return const SizedBox.shrink();
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_controller.selectedDriverId != null)
+              IconButton(
+                tooltip: 'Limpar Filtro',
+                icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                onPressed: () => _controller.updateSelectedDriver(null),
+              ),
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  value: _controller.selectedDriverId,
+                  hint: const Text('Todos Motoristas', style: TextStyle(fontSize: 12)),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Todos Motoristas'),
+                    ),
+                    ...drivers.map((d) {
+                      final name = '${d['first_name'] ?? ''} ${d['last_name'] ?? ''}'.trim();
+                      return DropdownMenuItem<String?>(
+                        value: d['id'].toString(),
+                        child: Text(name),
+                      );
+                    }),
+                  ],
+                  onChanged: (id) => _controller.updateSelectedDriver(id),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
