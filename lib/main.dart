@@ -12,10 +12,18 @@ void main() async {
   await dotenv.load(fileName: ".env");
 
   // Initialize Supabase client
-  await Supabase.initialize(
-    url: SupabaseConfig.url,
-    anonKey: SupabaseConfig.anonKey,
-  );
+  if (SupabaseConfig.url.isEmpty || SupabaseConfig.anonKey.isEmpty) {
+    debugPrint('❌ ERRO CRÍTICO: Configurações do Supabase ausentes!');
+  } else {
+    try {
+      await Supabase.initialize(
+        url: SupabaseConfig.url,
+        anonKey: SupabaseConfig.anonKey,
+      );
+    } catch (e) {
+      debugPrint('❌ ERRO ao iniciar Supabase: $e');
+    }
+  }
 
   runApp(const V10DashboardApp());
 }

@@ -60,6 +60,7 @@ class RidesRepository {
     double? pickupLat,
     double? pickupLng,
   }) async {
+
     await _client.from('rides').insert({
       'pickup_address': address.trim(),
       'driver_value': value,

@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ride_model.dart';
 import '../models/driver_model.dart';
 import '../repository/rides_repository.dart';
 import '../repository/drivers_repository.dart';
+import '../../../core/constants/supabase_config.dart';
 
 class DashboardController extends ChangeNotifier {
   final RidesRepository _ridesRepository;
@@ -23,9 +25,22 @@ class DashboardController extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingDrivers = false;
   bool _isLoadingAddresses = false;
+  bool _hasLoggedRealtimeError = false;
   String? _error;
   String _searchQuery = '';
   String? _selectedDriverId;
+  bool keepFrotaPropriaActive = false;
+  
+  // Variáveis para captura de nova corrida (solicitado pelo usuário)
+  final pickupAddressController = TextEditingController();
+  final pickupAddress = ValueNotifier<String>('');
+  final pickupLat = ValueNotifier<double>(0.0);
+  final pickupLng = ValueNotifier<double>(0.0);
+
+  // Stream para notificar o mapa que ele deve se mover
+  final _mapMoveController = StreamController<LatLng>.broadcast();
+  Stream<LatLng> get mapMoveStream => _mapMoveController.stream;
+
   StreamSubscription? _ridesSubscription;
   StreamSubscription? _driversSubscription;
   static const _kDriverKey = 'v10_selected_driver_id';
@@ -60,6 +75,11 @@ class DashboardController extends ChangeNotifier {
   String? get error => _error;
   String get searchQuery => _searchQuery;
   String? get selectedDriverId => _selectedDriverId;
+  
+  // Getters para captura
+  String get currentPickupAddress => pickupAddressController.text;
+  double get currentPickupLat => pickupLat.value;
+  double get currentPickupLng => pickupLng.value;
   
   /// Returns the actual driver object if one is selected.
   DriverModel? get selectedDriver {
@@ -114,6 +134,29 @@ class DashboardController extends ChangeNotifier {
     }
   }
 
+  // Setters para captura explícita
+  void setPickupData(String address, double lat, double lng, {bool moveMap = false}) {
+    pickupAddressController.text = address;
+    pickupAddress.value = address;
+    pickupLat.value = lat;
+    pickupLng.value = lng;
+    
+    if (moveMap && lat != 0 && lng != 0) {
+      _mapMoveController.add(LatLng(lat, lng));
+    }
+    
+    notifyListeners();
+  }
+
+  void clearPickupData() {
+    pickupAddressController.clear();
+    pickupAddress.value = '';
+    pickupLat.value = 0.0;
+    pickupLng.value = 0.0;
+    notifyListeners();
+
+  }
+
   // ─── KPIs (Key Performance Indicators) ───
 
   /// Total number of rides currently loaded in memory.
@@ -154,7 +197,7 @@ class DashboardController extends ChangeNotifier {
       debugPrint('Dashboard: Iniciando busca de corridas...');
       // 1. Initial fetch to populate UI immediately with joined data
       _rides = await _ridesRepository.fetchRides().timeout(const Duration(seconds: 15));
-      debugPrint('Dashboard: ${_rides.length} corridas carregadas inicialmente.');
+      debugPrint('Sucesso ao carregar ${_rides.length} pinos no mapa.');
       _isLoading = false;
       notifyListeners();
     } catch (e) {
@@ -166,31 +209,50 @@ class DashboardController extends ChangeNotifier {
     }
 
     // 2. Subscribe to changes for real-time updates
-    _ridesSubscription?.cancel();
-    _ridesSubscription = _ridesRepository.subscribeToRides().listen(
-      (data) {
-        try {
-          _rides = data.map((json) {
-            try {
-              return RideModel.fromJson(json);
-            } catch (e) {
-              debugPrint('Error parsing individual ride: $e');
-              return null;
+    if (SupabaseConfig.anonKey.isEmpty || SupabaseConfig.url.isEmpty) {
+      debugPrint('Dashboard: Assinatura Realtime cancelada (Config ausente)');
+      return;
+    }
+    void subscribeWithRetry([int attempt = 1]) {
+      _ridesSubscription?.cancel();
+      _ridesSubscription = _ridesRepository.subscribeToRides().listen(
+        (data) {
+          try {
+            _rides = data.map((json) {
+              try {
+                return RideModel.fromJson(json);
+              } catch (e) {
+                debugPrint('Error parsing individual ride: $e');
+                return null;
+              }
+            }).whereType<RideModel>().toList();
+            _error = null;
+            notifyListeners();
+          } catch (e) {
+            // Error processing updates
+          }
+        },
+        onError: (e) {
+          final errorStr = e.toString();
+          if (errorStr.contains('RealtimeSubscribeException')) {
+            if (!_hasLoggedRealtimeError) {
+              _hasLoggedRealtimeError = true;
             }
-          }).whereType<RideModel>().toList();
-          _error = null;
+            if (attempt < 3) {
+              Future.delayed(const Duration(seconds: 15), () {
+                subscribeWithRetry(attempt + 1);
+              });
+            }
+          } else {
+            _error = 'Erro na conexão em tempo real: $e';
+          }
+          _isLoading = false;
           notifyListeners();
-        } catch (e) {
-          debugPrint('Error processing rides update: $e');
-        }
-      },
-      onError: (e) {
-        debugPrint('Dashboard Stream Error: $e');
-        _error = 'Erro na conexão em tempo real: $e';
-        _isLoading = false;
-        notifyListeners();
-      },
-    );
+        },
+      );
+    }
+    
+    subscribeWithRetry();
     
     // 3. Load persisted settings
     _loadPersistedDriver();
@@ -208,19 +270,28 @@ class DashboardController extends ChangeNotifier {
       _isLoadingDrivers = false;
       notifyListeners();
     } catch (e) {
-      debugPrint('Dashboard: Error initial fetch drivers: $e');
       _isLoadingDrivers = false;
       notifyListeners();
     }
 
     // 2. Real-time subscription
+    if (SupabaseConfig.anonKey.isEmpty || SupabaseConfig.url.isEmpty) {
+      return;
+    }
     _driversSubscription?.cancel();
     _driversSubscription = _driversRepository.subscribeToDrivers().listen(
       (data) {
         _drivers = data.map((json) => DriverModel.fromMap(json)).toList();
         notifyListeners();
       },
-      onError: (e) => debugPrint('Dashboard: Driver Stream Error: $e'),
+      onError: (e) {
+        final errorStr = e.toString();
+        if (errorStr.contains('RealtimeSubscribeException')) {
+          if (!_hasLoggedRealtimeError) {
+             _hasLoggedRealtimeError = true;
+          }
+        }
+      },
     );
   }
 
@@ -264,7 +335,6 @@ class DashboardController extends ChangeNotifier {
       
       return true;
     } catch (e) {
-      debugPrint('Error creating ride: $e');
       return false;
     }
   }
@@ -274,7 +344,6 @@ class DashboardController extends ChangeNotifier {
     _isLoadingDrivers = true;
     notifyListeners();
     try {
-      debugPrint('Dashboard: Buscando motoristas...');
       final rawData = await _driversRepository.fetchDrivers().timeout(const Duration(seconds: 10));
       
       _drivers = rawData.map((json) => DriverModel.fromMap(json)).toList();
@@ -283,7 +352,6 @@ class DashboardController extends ChangeNotifier {
       notifyListeners();
       return _drivers;
     } catch (e) {
-      debugPrint('Dashboard Error (fetchDrivers): $e');
       _isLoadingDrivers = false;
       notifyListeners();
       return [];
@@ -297,14 +365,11 @@ class DashboardController extends ChangeNotifier {
     _isLoadingAddresses = true;
     notifyListeners();
     try {
-      debugPrint('Dashboard: Buscando endereços históricos...');
       _addresses = await _ridesRepository.fetchDistinctAddresses().timeout(const Duration(seconds: 10));
-      debugPrint('Dashboard: ${_addresses.length} endereços em cache.');
       _isLoadingAddresses = false;
       notifyListeners();
       return _addresses;
     } catch (e) {
-      debugPrint('Dashboard Error (fetchAddresses): $e');
       _isLoadingAddresses = false;
       notifyListeners();
       return [];
@@ -318,7 +383,6 @@ class DashboardController extends ChangeNotifier {
       await _ridesRepository.assignDriver(rideId, driverId);
       return true;
     } catch (e) {
-      debugPrint('Error assigning driver: $e');
       return false;
     }
   }
@@ -342,7 +406,6 @@ class DashboardController extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      debugPrint('Error sending all rides: $e');
       return false;
     }
   }
@@ -353,7 +416,6 @@ class DashboardController extends ChangeNotifier {
       await _driversRepository.updateDriverCompanyStatus(driverId, isCompany);
       return true;
     } catch (e) {
-      print('>>> ERRO CRÍTICO NO SUPABASE: ${e.toString()}');
       return false;
     }
   }
@@ -408,6 +470,8 @@ class DashboardController extends ChangeNotifier {
   void dispose() {
     _ridesSubscription?.cancel();
     _driversSubscription?.cancel();
+    _mapMoveController.close();
+    pickupAddressController.dispose();
     super.dispose();
   }
 }

@@ -1,0 +1,561 @@
+import 'package:flutter/material.dart';
+import '../../models/ride_model.dart';
+import '../../controllers/dashboard_controller.dart';
+import '../../../../core/services/mapbox_service.dart';
+import '../../../settings/controllers/settings_controller.dart';
+
+class CreateRideDialog extends StatefulWidget {
+  final DashboardController controller;
+  final SettingsController? settingsController;
+  final RideModel? ride;
+
+  const CreateRideDialog({
+    super.key,
+    required this.controller,
+    this.settingsController,
+    this.ride,
+  });
+
+  @override
+  State<CreateRideDialog> createState() => _CreateRideDialogState();
+}
+
+class _CreateRideDialogState extends State<CreateRideDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _clientNameCtrl;
+  late final TextEditingController _origemCtrl;
+  late final TextEditingController _destinoCtrl;
+  late final TextEditingController _valorCtrl;
+  late final TextEditingController _obsCtrl;
+
+  double _latConfirmada = 0.0;
+  double _lngConfirmada = 0.0;
+  bool _isFromHistory = false;
+
+  String _serviceType = 'Entrega';
+  bool _isSearching = false;
+  bool _isSaving = false;
+  bool _showHistory = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _clientNameCtrl = TextEditingController(text: widget.ride?.clientName ?? '');
+    _origemCtrl = TextEditingController(text: widget.ride?.pickupAddress ?? '');
+    _destinoCtrl = TextEditingController(text: widget.ride?.deliveryAddress ?? '');
+    _valorCtrl = TextEditingController(text: (widget.ride?.driverValue ?? 0) > 0 ? widget.ride!.driverValue.toString() : '');
+    _obsCtrl = TextEditingController(text: widget.ride?.observations ?? '');
+
+    if (widget.ride != null) {
+      _latConfirmada = widget.ride!.pickupLat;
+      _lngConfirmada = widget.ride!.pickupLng;
+      final st = widget.ride!.serviceType;
+      _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
+    }
+  }
+
+  @override
+  void dispose() {
+    _clientNameCtrl.dispose();
+    _origemCtrl.dispose();
+    _destinoCtrl.dispose();
+    _valorCtrl.dispose();
+    _obsCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _buscarCoordenadas() async {
+    final text = _origemCtrl.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() => _isSearching = true);
+
+    try {
+      final coords = await MapboxService.geocode(text);
+      if (coords != null) {
+        setState(() {
+          _latConfirmada = coords['lat']!;
+          _lngConfirmada = coords['lng']!;
+          _isFromHistory = false;
+        });
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Coordenadas não encontradas no Mapbox')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao buscar coordenadas: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSearching = false);
+      }
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_latConfirmada == 0.0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Busque as coordenadas primeiro!')),
+      );
+      return;
+    }
+
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isSaving = true);
+
+    try {
+      final valueText = _valorCtrl.text.replaceAll(',', '.');
+      final value = double.tryParse(valueText) ?? 0.0;
+
+      bool ok;
+      if (widget.ride != null) {
+        ok = await widget.controller.updateRide(widget.ride!.id, {
+          'client_name': _clientNameCtrl.text.trim(),
+          'service_type': _serviceType,
+          'pickup_address': _origemCtrl.text.trim(),
+          'pickup_lat': _latConfirmada,
+          'pickup_lng': _lngConfirmada,
+          'delivery_address': _destinoCtrl.text.trim(),
+          'driver_value': value,
+          'observations': _obsCtrl.text.trim(),
+        });
+      } else {
+        ok = await widget.controller.createRide(
+          clientName: _clientNameCtrl.text.trim(),
+          serviceType: _serviceType,
+          address: _origemCtrl.text.trim(),
+          pickupLat: _latConfirmada,
+          pickupLng: _lngConfirmada,
+          deliveryAddress: _destinoCtrl.text.trim(),
+          value: value,
+          observations: _obsCtrl.text.trim(),
+        );
+      }
+
+      if (mounted) {
+        if (ok) {
+          Navigator.of(context).pop();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Erro ao salvar a corrida no banco.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro inesperado: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  void _preencherDoHistorico(RideModel ride) {
+    setState(() {
+      _clientNameCtrl.text = ride.clientName ?? '';
+      _origemCtrl.text = ride.pickupAddress ?? '';
+      _destinoCtrl.text = ride.deliveryAddress ?? '';
+      _valorCtrl.text = ride.driverValue > 0 ? ride.driverValue.toString() : '';
+      _obsCtrl.text = ride.observations ?? '';
+
+      _latConfirmada = ride.pickupLat;
+      _lngConfirmada = ride.pickupLng;
+      _isFromHistory = true;
+
+      final st = ride.serviceType;
+      _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final historyRides = widget.controller.rides
+        .where((r) => r.pickupAddress != null && r.pickupAddress!.isNotEmpty)
+        .take(20)
+        .toList();
+
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxAllowedWidth = screenWidth * 0.95;
+    final targetWidth = _showHistory ? 900.0 : 500.0;
+    final width = targetWidth > maxAllowedWidth ? maxAllowedWidth : targetWidth;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+        width: width,
+        constraints: const BoxConstraints(maxHeight: 750),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 20,
+              offset: const Offset(0, 10),
+            )
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Lado Esquerdo (Formulário)
+            Expanded(
+              flex: 5,
+              child: Padding(
+                padding: const EdgeInsets.all(28.0),
+                child: Column(
+                  children: [
+                    // Header
+                    Row(
+                      children: [
+                        Icon(Icons.add_circle_rounded, color: theme.colorScheme.primary, size: 28),
+                        const SizedBox(width: 10),
+                        Text(
+                          widget.ride != null ? 'Editar Corrida' : 'Nova Corrida',
+                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const Spacer(),
+                        FilledButton.tonalIcon(
+                          onPressed: () => setState(() => _showHistory = !_showHistory),
+                          icon: Icon(_showHistory ? Icons.history_toggle_off : Icons.history, size: 18),
+                          label: Text(_showHistory ? 'Ocultar' : 'Histórico'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.pop(context),
+                          splashRadius: 24,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    
+                    // Body do Formulário
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Form(
+                          key: _formKey,
+                          child: _buildForm(theme),
+                        ),
+                      ),
+                    ),
+                    
+                    const SizedBox(height: 16),
+                    // Botão Salvar
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: FilledButton(
+                        onPressed: _isSaving ? null : _submit,
+                        style: FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: _isSaving
+                            ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                            : Text(
+                                widget.ride != null ? 'Atualizar Corrida' : 'Criar Corrida',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Lado Direito (Painel de Histórico)
+            if (_showHistory) ...[
+              VerticalDivider(width: 1, thickness: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+              Expanded(
+                flex: 4,
+                child: _buildHistoryPanel(theme, historyRides),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildForm(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Tipo de Serviço
+        Text('Tipo de Serviço', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'Entrega', label: Text('Entrega', style: TextStyle(fontSize: 13))),
+              ButtonSegment(value: 'Coleta', label: Text('Coleta', style: TextStyle(fontSize: 13))),
+              ButtonSegment(value: 'Serviço', label: Text('Serviço', style: TextStyle(fontSize: 13))),
+            ],
+            selected: {_serviceType},
+            onSelectionChanged: (v) => setState(() => _serviceType = v.first),
+            style: ButtonStyle(
+              shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        // Cliente
+        TextFormField(
+          controller: _clientNameCtrl,
+          decoration: _inputDeco(theme, 'Nome do Cliente', Icons.person_rounded),
+        ),
+        const SizedBox(height: 16),
+
+        // Origem com Botão Interno
+        TextFormField(
+          controller: _origemCtrl,
+          decoration: _inputDeco(theme, 'Endereço de Origem (Coleta)', Icons.location_on_outlined).copyWith(
+            suffixIcon: Padding(
+              padding: const EdgeInsets.only(right: 6.0, top: 6.0, bottom: 6.0),
+              child: FilledButton.icon(
+                onPressed: _isSearching ? null : _buscarCoordenadas,
+                icon: _isSearching 
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.my_location_rounded, size: 16),
+                label: const Text('Buscar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+            ),
+          ),
+          onChanged: (_) {
+            if (_latConfirmada != 0.0) {
+              setState(() {
+                _latConfirmada = 0.0;
+                _lngConfirmada = 0.0;
+                _isFromHistory = false;
+              });
+            }
+          },
+          validator: (v) => v == null || v.trim().isEmpty ? 'Obrigatório' : null,
+        ),
+        const SizedBox(height: 6),
+        
+        // Indicador GPS Elegante
+        Row(
+          children: [
+            Icon(
+              _latConfirmada == 0.0 ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+              size: 14,
+              color: _latConfirmada == 0.0 ? theme.colorScheme.error : Colors.green,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _latConfirmada == 0.0 
+                ? 'GPS Pendente (Clique em Buscar)' 
+                : (_isFromHistory ? 'GPS Capturado (Via Histórico)' : 'GPS Capturado e Validado'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _latConfirmada == 0.0 ? theme.colorScheme.error : Colors.green,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Destino
+        TextFormField(
+          controller: _destinoCtrl,
+          decoration: _inputDeco(theme, 'Endereço de Destino (Entrega)', Icons.flag_rounded),
+        ),
+        const SizedBox(height: 16),
+
+        // Valor
+        TextFormField(
+          controller: _valorCtrl,
+          decoration: _inputDeco(theme, 'Valor R\$ (Opcional)', Icons.attach_money_rounded),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        ),
+        const SizedBox(height: 16),
+
+        // Observações
+        TextFormField(
+          controller: _obsCtrl,
+          decoration: _inputDeco(theme, 'Observações', Icons.notes_rounded),
+          maxLines: 2,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistoryPanel(ThemeData theme, List<RideModel> history) {
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.history_rounded, size: 20, color: theme.colorScheme.onPrimaryContainer),
+                ),
+                const SizedBox(width: 12),
+                Text('Histórico Recente', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+          Expanded(
+            child: history.isEmpty 
+              ? Center(
+                  child: Text(
+                    'Nenhum histórico disponível.',
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: history.length,
+                  separatorBuilder: (c, i) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final ride = history[index];
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _preencherDoHistorico(ride),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                            borderRadius: BorderRadius.circular(12),
+                            color: theme.colorScheme.surface,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.02),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.person_rounded, size: 16, color: theme.colorScheme.primary),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      ride.clientName?.isNotEmpty == true ? ride.clientName! : 'Cliente Desconhecido',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.secondaryContainer,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      ride.serviceType.toUpperCase(),
+                                      style: TextStyle(fontSize: 9, color: theme.colorScheme.onSecondaryContainer, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.location_on_rounded, size: 14, color: theme.colorScheme.onSurfaceVariant),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      ride.pickupAddress ?? '',
+                                      style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant, height: 1.2),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (ride.pickupLat != 0.0) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.gps_fixed_rounded, size: 12, color: Colors.green),
+                                    const SizedBox(width: 4),
+                                    const Text('Coordenadas guardadas', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _inputDeco(ThemeData theme, String hint, IconData icon) {
+    return InputDecoration(
+      hintText: hint,
+      prefixIcon: Icon(icon, size: 20),
+      filled: true,
+      fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: theme.colorScheme.primary, width: 1.5),
+      ),
+      errorStyle: const TextStyle(height: 0.8),
+    );
+  }
+}

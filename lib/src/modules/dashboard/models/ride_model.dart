@@ -37,33 +37,33 @@ class RideModel {
     this.pickupLng = 0.0,
   });
 
-  factory RideModel.fromJson(Map<String, dynamic> json) {
+  factory RideModel.fromJson(Map<String, dynamic> map) {
     // Extrai dados do join com profiles de forma robusta (Map ou List)
-    final profilesRaw = json['profiles'];
+    final profilesRaw = map['profiles'];
     final profiles = profilesRaw is Map<String, dynamic> 
         ? profilesRaw 
         : (profilesRaw is List && profilesRaw.isNotEmpty ? profilesRaw.first as Map<String, dynamic> : null);
 
     return RideModel(
-      id: (json['id'] ?? '').toString(),
-      driverId: json['driver_id']?.toString(),
-      driverValue: _toDouble(json['driver_value']),
-      status: (json['status'] ?? 'pending').toString(),
-      createdAt: json['created_at'] != null 
-          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+      id: (map['id'] ?? '').toString(),
+      driverId: map['driver_id']?.toString(),
+      driverValue: _toDouble(map['driver_value']),
+      status: (map['status'] ?? 'pending').toString(),
+      createdAt: map['created_at'] != null 
+          ? DateTime.tryParse(map['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
-      pickupAddress: (json['pickup_address'] ?? 'Endereço não informado').toString(),
-      destinationPoints: json['destination_points'],
-      isSuperRoute: json['is_super_route'] as bool? ?? false,
-      failureReason: json['failure_reason']?.toString(),
+      pickupAddress: (map['pickup_address'] ?? 'Vazio').toString(),
+      destinationPoints: map['destination_points'],
+      isSuperRoute: map['is_super_route'] as bool? ?? false,
+      failureReason: map['failure_reason']?.toString(),
       driverFirstName: profiles?['first_name']?.toString(),
       driverLastName: profiles?['last_name']?.toString(),
-      serviceType: (json['service_type'] ?? 'Entrega').toString(),
-      observations: json['observations']?.toString(),
-      clientName: (json['client_name'] ?? json['passenger_name'])?.toString(),
-      deliveryAddress: json['delivery_address']?.toString(),
-      pickupLat: _toDouble(json['pickup_lat']),
-      pickupLng: _toDouble(json['pickup_lng']),
+      serviceType: (map['service_type'] ?? 'Entrega').toString(),
+      observations: map['observations']?.toString(),
+      clientName: (map['client_name'] ?? map['passenger_name'])?.toString(),
+      deliveryAddress: map['delivery_address']?.toString(),
+      pickupLat: (map['pickup_lat'] ?? 0.0).toDouble(),
+      pickupLng: (map['pickup_lng'] ?? 0.0).toDouble(),
     );
   }
 

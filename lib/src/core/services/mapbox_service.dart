@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../constants/mapbox_config.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class MapboxService {
-  static final String _token = MapboxConfig.token;
+  static final String _token = dotenv.env['MAPBOX_ACCESS_TOKEN'] ?? '';
 
   /// Converte um endereço em coordenadas (Lat/Lng).
   static Future<Map<String, double>?> geocode(String address) async {
@@ -25,9 +25,7 @@ class MapboxService {
 
     // Caso o endereço seja da "Central", retornamos as coordenadas fixas
     if (refined.toLowerCase().contains('central') || refined.toLowerCase().contains('sede')) {
-      final centralCoords = {'lat': -27.6433, 'lng': -48.6655};
-      print('>>> [GEO] Usando coordenadas fixas da Central: $centralCoords');
-      return centralCoords;
+      return {'lat': -27.6433, 'lng': -48.6655};
     }
 
     // Anexa contexto regional para aumentar a precisão
@@ -40,7 +38,6 @@ class MapboxService {
   }
 
   static Future<Map<String, double>?> _performGeocode(String refined, String original) async {
-    print('>>> [GEO] Tentando localizar: $refined');
 
     try {
       // 2. Parâmetros de API: country=BR e proximity mantidos para focar na região
@@ -68,7 +65,6 @@ class MapboxService {
             'lat': (center[1] as num).toDouble(),
           };
           
-          print('>>> [GEO] Coordenadas encontradas: ${coordinates['lat']}, ${coordinates['lng']}');
           return coordinates;
         } else {
           // 3. Fallback Inteligente: Tenta 'Rua, Número, Cidade'
@@ -85,27 +81,25 @@ class MapboxService {
               
               final fallback = '$street, $number, $city';
               if (fallback != refined) {
-                print('>>> [GEO] Zero resultados. Tentando fallback (Rua, Nº, Cidade): $fallback');
                 return await _performGeocode(fallback, original);
               }
             } else if (parts.length > 1) {
               // Fallback extremo: apenas a primeira e a última parte
               final fallback = '${parts.first}, ${parts.last}'.trim();
               if (fallback != refined) {
-                print('>>> [GEO] Zero resultados. Tentando fallback simplificado: $fallback');
                 return await _performGeocode(fallback, original);
               }
             }
           }
           
-          print('>>> [GEO] Resultado: Nenhum feature encontrado para "$refined"');
           throw Exception('Não encontramos o ponto exato. Verifique o número da casa ou tente uma rua próxima.');
         }
       } else {
         throw Exception('Erro na comunicação com o serviço de mapas (Status: ${response.statusCode})');
       }
+    } on http.ClientException {
+      return null; // Silencia ClientException (CORS/Network) no console
     } catch (e) {
-      print('>>> [GEO] ERRO: $e');
       rethrow;
     }
   }

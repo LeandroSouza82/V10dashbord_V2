@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../../core/constants/mapbox_config.dart';
+import 'package:flutter_map_cancellable_tile_provider/flutter_map_cancellable_tile_provider.dart';
 
 class MapPage extends StatefulWidget {
   final DashboardController controller;
@@ -15,10 +17,34 @@ class MapPage extends StatefulWidget {
 
 class _MapPageState extends State<MapPage> {
   final MapController _mapController = MapController();
+  bool _hasCentered = false;
+  StreamSubscription? _moveSub;
   
   // Centro na Grande Florianópolis
-  static const _initialCenter = LatLng(-27.5954, -48.5480);
+  static const _initialCenter = LatLng(-27.59, -48.54);
   static const _initialZoom = 12.0;
+
+  // Limites da Grande Florianópolis (Bounding Box)
+  static final _cameraBounds = LatLngBounds(
+    const LatLng(-28.0, -49.0), // SW
+    const LatLng(-27.0, -48.0), // NE
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _moveSub = widget.controller.mapMoveStream.listen((LatLng point) {
+      if (mounted) {
+        _mapController.move(point, 15.0);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _moveSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,59 +55,126 @@ class _MapPageState extends State<MapPage> {
       listenable: widget.controller,
       builder: (context, _) {
         final drivers = widget.controller.drivers.where((d) => d.lat != null && d.lng != null).toList();
+        final rides = widget.controller.rides.where((r) => r.pickupLat != 0 && r.pickupLng != 0).toList();
+
+        if (rides.isNotEmpty && !_hasCentered) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _mapController.move(LatLng(rides.first.pickupLat, rides.first.pickupLng), 14.0);
+              _hasCentered = true;
+            }
+          });
+        }
 
         return FlutterMap(
           mapController: _mapController,
-          options: const MapOptions(
+          options: MapOptions(
             initialCenter: _initialCenter,
             initialZoom: _initialZoom,
+            cameraConstraint: CameraConstraint.contain(bounds: _cameraBounds),
+            minZoom: 10,
+            maxZoom: 18,
           ),
           children: [
             TileLayer(
               urlTemplate: 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=$mapboxToken',
+              tileProvider: CancellableNetworkTileProvider(),
               additionalOptions: {
                 'access_token': mapboxToken,
               },
               userAgentPackageName: 'com.v10.dashboard',
             ),
             MarkerLayer(
-              markers: drivers.map((d) {
-                final lat = d.lat!;
-                final lng = d.lng!;
-                final name = d.fullName;
-                final isCompany = d.isCompanyDriver;
+              markers: [
+                // Driver Markers
+                ...drivers.map((d) {
+                  final lat = d.lat!;
+                  final lng = d.lng!;
+                  final name = d.fullName;
+                  final isCompany = d.isCompanyDriver;
 
-                return Marker(
-                  point: LatLng(lat, lng),
-                  width: 120,
-                  height: 60,
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 4),
-                          ],
+                  return Marker(
+                    point: LatLng(lat, lng),
+                    width: 120,
+                    height: 60,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.2),
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        child: Text(
-                          name,
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: theme.colorScheme.onSurface),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        Icon(
+                          Icons.local_shipping_rounded,
+                          color:
+                              isCompany
+                                  ? theme.colorScheme.primary
+                                  : Colors.orange,
+                          size: 30,
                         ),
-                      ),
-                      Icon(
-                        Icons.local_shipping_rounded,
-                        color: isCompany ? theme.colorScheme.primary : Colors.orange,
-                        size: 30,
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
+                      ],
+                    ),
+                  );
+                }),
+
+                // Ride Markers (Destinations)
+                ...rides.map((r) {
+                  return Marker(
+                    point: LatLng(r.pickupLat, r.pickupLng),
+                    width: 40,
+                    height: 40,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          Icons.location_on_rounded,
+                          color: theme.colorScheme.error,
+                          size: 36,
+                        ),
+                        Positioned(
+                          top: 6,
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              r.serviceType.toLowerCase() == 'coleta'
+                                  ? Icons.shopping_bag_rounded
+                                  : Icons.local_shipping_rounded,
+                              size: 8,
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
             ),
           ],
         );

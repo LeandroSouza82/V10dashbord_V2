@@ -20,6 +20,9 @@ class RideDispatchCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Log de Auditoria solicitado pelo usuário
+
+    
     final theme = Theme.of(context);
     
     // Determine colors and icons based on service type
@@ -148,7 +151,7 @@ class RideDispatchCard extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          (ride.pickupAddress ?? 'Endereço não informado').toUpperCase(),
+                          (ride.pickupAddress ?? 'Sem endereço').toUpperCase(),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

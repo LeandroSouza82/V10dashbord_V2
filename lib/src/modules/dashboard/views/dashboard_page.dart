@@ -596,26 +596,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   children: [
                     Text('Últimas Corridas', style: theme.textTheme.titleLarge?.copyWith(fontSize: 18)),
                     const SizedBox(height: 14),
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 12, offset: const Offset(0, 4))],
-                      ),
-                      child: TextField(
-                        onChanged: _controller.updateSearchQuery,
-                        decoration: InputDecoration(
-                          hintText: 'Buscar por endereço ou motorista...',
-                          hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.35), fontSize: 14),
-                          prefixIcon: Icon(Icons.search_rounded, color: theme.colorScheme.primary, size: 22),
-                          filled: true,
-                          fillColor: theme.colorScheme.surface,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4))),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4))),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: theme.colorScheme.primary, width: 2.0)),
-                        ),
-                      ),
-                    ),
+                    // Barra de busca removida por redundância (Ordem Final)
                   ],
                 ),
               ),
