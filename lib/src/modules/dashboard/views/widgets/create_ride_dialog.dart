@@ -146,10 +146,20 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       }
     }
 
+    final double platformCut = _isFrotaPropria ? 0.0 : PricingService.calculatePlatformCut(value);
+    final double driverNetValue = _isFrotaPropria ? value : PricingService.calculateDriverNetValue(value);
+
+    if (!_isFrotaPropria) {
+      debugPrint('--- AUDITORIA DE PRECIFICAÇÃO ---');
+      debugPrint('Valor Bruto (Despachante): R\$ ${value.toStringAsFixed(2)}');
+      debugPrint('Desconto Plataforma (${(PricingService.platformCut * 100).toStringAsFixed(0)}%): R\$ ${platformCut.toStringAsFixed(2)}');
+      debugPrint('Valor Líquido (Motorista/driver_value): R\$ ${driverNetValue.toStringAsFixed(2)}');
+      debugPrint('---------------------------------');
+    }
+
     setState(() => _isSaving = true);
 
     try {
-
       bool ok;
       if (widget.ride != null) {
         final driverId = _selectedDriverId;
@@ -161,7 +171,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           'pickup_lat': _latConfirmada,
           'pickup_lng': _lngConfirmada,
           'delivery_address': _destinoCtrl.text.trim(),
-          'driver_value': value,
+          'driver_value': driverNetValue,
           'observations': _obsCtrl.text.trim(),
           'driver_id': driverId,
           'status': status,
@@ -176,7 +186,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           pickupLat: _latConfirmada,
           pickupLng: _lngConfirmada,
           deliveryAddress: _destinoCtrl.text.trim(),
-          value: value,
+          value: driverNetValue,
           observations: _obsCtrl.text.trim(),
           driverId: driverId,
           status: status,
