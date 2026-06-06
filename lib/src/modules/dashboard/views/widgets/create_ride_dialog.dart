@@ -43,7 +43,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
   bool _isFromHistory = false;
 
   late final FocusNode _valorFocusNode;
-  double _effectiveFloor = 7.00;
+  double _effectiveFloor = PricingService.absoluteMinimum;
 
   String _serviceType = 'Entrega';
   bool _isSaving = false;
@@ -71,7 +71,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
       _selectedDriverId = widget.ride!.driverId;
       _isFrotaPropria = _selectedDriverId != null;
-      _effectiveFloor = math.max(7.00, widget.ride!.driverValue);
+      _effectiveFloor = math.max(PricingService.absoluteMinimum, widget.ride!.driverValue);
     } else {
       // Carrega estado persistente do controller se for nova corrida
       _isFrotaPropria = widget.controller.keepFrotaPropriaActive;
@@ -130,17 +130,17 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     final valueText = _valorCtrl.text.replaceAll(',', '.').trim();
     double value = double.tryParse(valueText) ?? _valorSugerido;
     if (value <= 0.0) value = _valorSugerido;
-    if (value <= 0.0) value = 7.00; // BASE_MINIMUM fallback
+    if (value <= 0.0) value = PricingService.absoluteMinimum; // BASE_MINIMUM fallback
 
-    if (!_isFrotaPropria && value < 7.00) {
-      value = 7.00;
-      _valorCtrl.text = '7.00';
+    if (!_isFrotaPropria && value < PricingService.absoluteMinimum) {
+      value = PricingService.absoluteMinimum;
+      _valorCtrl.text = PricingService.absoluteMinimum.toStringAsFixed(2);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('O valor mínimo permitido é de R\$ 7,00.'),
+          SnackBar(
+            content: Text('O valor mínimo permitido é de R\$ ${PricingService.absoluteMinimum.toStringAsFixed(2)}.'),
             backgroundColor: Colors.orange,
-            duration: Duration(seconds: 2),
+            duration: const Duration(seconds: 2),
           ),
         );
       }
@@ -217,7 +217,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       _lngConfirmada = ride.pickupLng;
       _isFromHistory = true;
       _valorSugerido = ride.driverValue > 0 ? ride.driverValue : 0.0;
-      _effectiveFloor = math.max(7.00, _valorSugerido);
+      _effectiveFloor = math.max(PricingService.absoluteMinimum, _valorSugerido);
 
       final st = ride.serviceType;
       _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
@@ -240,7 +240,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
         _lngConfirmada = 0.0;
         _isFromHistory = false;
         _valorSugerido = 0.0;
-        _effectiveFloor = 7.00;
+        _effectiveFloor = PricingService.absoluteMinimum;
       });
     }
   }
@@ -251,7 +251,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
         _destinoLat = 0.0;
         _destinoLng = 0.0;
         _valorSugerido = 0.0;
-        _effectiveFloor = 7.00;
+        _effectiveFloor = PricingService.absoluteMinimum;
       });
     }
   }
@@ -276,7 +276,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
 
         setState(() {
           _valorSugerido = price;
-          _effectiveFloor = math.max(7.00, price);
+          _effectiveFloor = math.max(PricingService.absoluteMinimum, price);
           _valorCtrl.text = price.toStringAsFixed(2);
         });
       }
@@ -302,15 +302,15 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     final text = _valorCtrl.text.replaceAll(',', '.').trim();
     if (text.isEmpty) return;
     final value = double.tryParse(text);
-    if (value != null && value < 7.00) {
+    if (value != null && value < PricingService.absoluteMinimum) {
       setState(() {
-        _valorCtrl.text = '7.00';
+        _valorCtrl.text = PricingService.absoluteMinimum.toStringAsFixed(2);
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('O valor mínimo permitido é de R\$ 7,00.'),
+        SnackBar(
+          content: Text('O valor mínimo permitido é de R\$ ${PricingService.absoluteMinimum.toStringAsFixed(2)}.'),
           backgroundColor: Colors.orange,
-          duration: Duration(seconds: 2),
+          duration: const Duration(seconds: 2),
         ),
       );
     }
@@ -446,6 +446,7 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
                                         _latConfirmada = 0.0;
                                         _lngConfirmada = 0.0;
                                         _valorCtrl.clear();
+                                        _effectiveFloor = PricingService.absoluteMinimum;
                                       }
                                     }
                                   });
