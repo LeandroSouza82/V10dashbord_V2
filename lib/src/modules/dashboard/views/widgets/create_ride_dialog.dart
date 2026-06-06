@@ -1,9 +1,11 @@
 // Orquestrador principal do diálogo de criação de corridas.
 // Gerencia o estado, orquestra sub-painéis e lida com persistência de modos.
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../models/ride_model.dart';
 import '../../controllers/dashboard_controller.dart';
 import '../../../../core/services/mapbox_service.dart';
+import '../../../../core/services/pricing_service.dart';
 import '../../../settings/controllers/settings_controller.dart';
 import 'ride_form_panel.dart';
 import 'ride_history_panel.dart';
@@ -35,12 +37,18 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
 
   double _latConfirmada = 0.0;
   double _lngConfirmada = 0.0;
+  double _destinoLat = 0.0;
+  double _destinoLng = 0.0;
+  double _valorSugerido = 0.0;
   bool _isFromHistory = false;
 
+  late final FocusNode _valorFocusNode;
+  double _effectiveFloor = 7.00;
+
   String _serviceType = 'Entrega';
-  bool _isSearching = false;
   bool _isSaving = false;
   bool _showHistory = false;
+  String? _selectedDriverId;
   bool _isFrotaPropria = false;
 
   @override
@@ -52,11 +60,18 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     _valorCtrl = TextEditingController(text: (widget.ride?.driverValue ?? 0) > 0 ? widget.ride!.driverValue.toString() : '');
     _obsCtrl = TextEditingController(text: widget.ride?.observations ?? '');
 
+    _valorCtrl.addListener(_onValorCtrlChanged);
+    _valorFocusNode = FocusNode();
+    _valorFocusNode.addListener(_onValorFocusChange);
+
     if (widget.ride != null) {
       _latConfirmada = widget.ride!.pickupLat;
       _lngConfirmada = widget.ride!.pickupLng;
       final st = widget.ride!.serviceType;
       _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
+      _selectedDriverId = widget.ride!.driverId;
+      _isFrotaPropria = _selectedDriverId != null;
+      _effectiveFloor = math.max(7.00, widget.ride!.driverValue);
     } else {
       // Carrega estado persistente do controller se for nova corrida
       _isFrotaPropria = widget.controller.keepFrotaPropriaActive;
@@ -74,6 +89,9 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
 
   @override
   void dispose() {
+    _valorCtrl.removeListener(_onValorCtrlChanged);
+    _valorFocusNode.removeListener(_onValorFocusChange);
+    _valorFocusNode.dispose();
     _clientNameCtrl.dispose();
     _origemCtrl.dispose();
     _destinoCtrl.dispose();
@@ -82,58 +100,60 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
     super.dispose();
   }
 
-  Future<void> _buscarCoordenadas() async {
-    final text = _origemCtrl.text.trim();
-    if (text.isEmpty) return;
-
-    setState(() => _isSearching = true);
-
-    try {
-      final coords = await MapboxService.geocode(text);
-      if (coords != null) {
-        setState(() {
-          _latConfirmada = coords['lat']!;
-          _lngConfirmada = coords['lng']!;
-          _isFromHistory = false;
-        });
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Coordenadas não encontradas no Mapbox')),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao buscar coordenadas: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isSearching = false);
+  Future<void> _submit() async {
+    // Se não for frota própria e a origem ainda não tiver coordenadas associadas,
+    // tenta resolver silenciosamente antes de desistir.
+    if (!_isFrotaPropria && _latConfirmada == 0.0) {
+      final text = _origemCtrl.text.trim();
+      if (text.isNotEmpty) {
+        try {
+          final coords = await MapboxService.geocode(text);
+          if (coords != null) {
+            _latConfirmada = coords['lat']!;
+            _lngConfirmada = coords['lng']!;
+          }
+        } catch (_) {}
       }
     }
-  }
 
-  Future<void> _submit() async {
-    if (_latConfirmada == 0.0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Busque as coordenadas primeiro!')),
-      );
+    if (!_isFrotaPropria && _latConfirmada == 0.0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível obter a localização do endereço de origem.')),
+        );
+      }
       return;
     }
 
     if (!_formKey.currentState!.validate()) return;
 
+    final valueText = _valorCtrl.text.replaceAll(',', '.').trim();
+    double value = double.tryParse(valueText) ?? _valorSugerido;
+    if (value <= 0.0) value = _valorSugerido;
+    if (value <= 0.0) value = 7.00; // BASE_MINIMUM fallback
+
+    if (!_isFrotaPropria && value < 7.00) {
+      value = 7.00;
+      _valorCtrl.text = '7.00';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('O valor mínimo permitido é de R\$ 7,00.'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+
     setState(() => _isSaving = true);
 
     try {
-      final valueText = _valorCtrl.text.replaceAll(',', '.');
-      final value = double.tryParse(valueText) ?? 0.0;
 
       bool ok;
       if (widget.ride != null) {
+        final driverId = _selectedDriverId;
+        final status = (driverId != null && driverId.trim().isNotEmpty) ? 'assigned' : 'searching';
         ok = await widget.controller.updateRide(widget.ride!.id, {
           'client_name': _clientNameCtrl.text.trim(),
           'service_type': _serviceType,
@@ -143,8 +163,12 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           'delivery_address': _destinoCtrl.text.trim(),
           'driver_value': value,
           'observations': _obsCtrl.text.trim(),
+          'driver_id': driverId,
+          'status': status,
         });
       } else {
+        final driverId = _selectedDriverId;
+        final status = (driverId != null && driverId.trim().isNotEmpty) ? 'assigned' : 'searching';
         ok = await widget.controller.createRide(
           clientName: _clientNameCtrl.text.trim(),
           serviceType: _serviceType,
@@ -154,6 +178,8 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
           deliveryAddress: _destinoCtrl.text.trim(),
           value: value,
           observations: _obsCtrl.text.trim(),
+          driverId: driverId,
+          status: status,
         );
       }
 
@@ -190,9 +216,13 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
       _latConfirmada = ride.pickupLat;
       _lngConfirmada = ride.pickupLng;
       _isFromHistory = true;
+      _valorSugerido = ride.driverValue > 0 ? ride.driverValue : 0.0;
+      _effectiveFloor = math.max(7.00, _valorSugerido);
 
       final st = ride.serviceType;
       _serviceType = ['Entrega', 'Coleta', 'Serviço'].contains(st) ? st : 'Entrega';
+      _selectedDriverId = ride.driverId;
+      _isFrotaPropria = _selectedDriverId != null;
     });
   }
 
@@ -209,7 +239,80 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
         _latConfirmada = 0.0;
         _lngConfirmada = 0.0;
         _isFromHistory = false;
+        _valorSugerido = 0.0;
+        _effectiveFloor = 7.00;
       });
+    }
+  }
+
+  void _onDestinoChanged() {
+    if (_destinoLat != 0.0) {
+      setState(() {
+        _destinoLat = 0.0;
+        _destinoLng = 0.0;
+        _valorSugerido = 0.0;
+        _effectiveFloor = 7.00;
+      });
+    }
+  }
+
+  Future<void> _calcularPrecoSugerido() async {
+    if (_latConfirmada == 0.0 || _lngConfirmada == 0.0 || _destinoLat == 0.0 || _destinoLng == 0.0) {
+      return;
+    }
+
+    try {
+      final routeInfo = await MapboxService.getRouteInfo(
+        startLat: _latConfirmada,
+        startLng: _lngConfirmada,
+        endLat: _destinoLat,
+        endLng: _destinoLng,
+      );
+
+      if (routeInfo != null) {
+        final double kms = routeInfo['distance_km'] ?? 0.0;
+        final int minutes = routeInfo['duration_minutes'] ?? 0;
+        final price = PricingService.calculateFairPrice(kms, minutes);
+
+        setState(() {
+          _valorSugerido = price;
+          _effectiveFloor = math.max(7.00, price);
+          _valorCtrl.text = price.toStringAsFixed(2);
+        });
+      }
+    } catch (e) {
+      debugPrint('Erro ao calcular preço sugerido: $e');
+    }
+  }
+
+  void _onValorCtrlChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _onValorFocusChange() {
+    if (!_valorFocusNode.hasFocus) {
+      _validarValorManual();
+    }
+  }
+
+  void _validarValorManual() {
+    if (_isFrotaPropria) return;
+    final text = _valorCtrl.text.replaceAll(',', '.').trim();
+    if (text.isEmpty) return;
+    final value = double.tryParse(text);
+    if (value != null && value < 7.00) {
+      setState(() {
+        _valorCtrl.text = '7.00';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('O valor mínimo permitido é de R\$ 7,00.'),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 2),
+        ),
+      );
     }
   }
 
@@ -294,77 +397,91 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
                 child: Column(
                   children: [
                     // Header
-                    Row(
-                      children: [
-                        Icon(Icons.add_circle_rounded, color: theme.colorScheme.primary, size: 28),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            widget.ride != null ? 'Editar Corrida' : 'Nova Corrida',
-                            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add_circle_rounded, color: theme.colorScheme.primary, size: 28),
+                              const SizedBox(width: 10),
+                              Text(
+                                widget.ride != null ? 'Editar Corrida' : 'Nova Corrida',
+                                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ],
                           ),
-                        ),
-                        
-                        // Botão Frota Própria
-                        FilterChip(
-                          label: const Text('Frota Própria', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          selected: _isFrotaPropria,
-                          onSelected: (val) {
-                            setState(() {
-                              _isFrotaPropria = val;
-                              widget.controller.keepFrotaPropriaActive = val; // Persiste no controller
-                              
-                              if (val) {
-                                // Inteligência de GPS: Carrega dados da central
-                                final sc = widget.settingsController;
-                                if (sc != null) {
-                                  _origemCtrl.text = sc.baseAddress;
-                                  _latConfirmada = sc.baseLat ?? 0.0;
-                                  _lngConfirmada = sc.baseLng ?? 0.0;
-                                }
-                                _valorCtrl.text = '0.0';
-                              } else {
-                                // Limpa se desativar (opcional, ou volta ao original se for edição)
-                                if (widget.ride == null) {
-                                  _origemCtrl.clear();
-                                  _latConfirmada = 0.0;
-                                  _lngConfirmada = 0.0;
-                                  _valorCtrl.clear();
-                                }
-                              }
-                            });
-                          },
-                          selectedColor: theme.colorScheme.primaryContainer,
-                          checkmarkColor: theme.colorScheme.primary,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                        ),
-                        const SizedBox(width: 8),
-
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            if (isMobile) {
-                              openMobileHistory();
-                            } else {
-                              setState(() => _showHistory = !_showHistory);
-                            }
-                          },
-                          icon: Icon((_showHistory && !isMobile) ? Icons.history_toggle_off : Icons.history, size: 18),
-                          label: Text((_showHistory && !isMobile) ? 'Ocultar' : 'Histórico'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              // Botão Frota Própria
+                              FilterChip(
+                                label: const Text('Frota', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                selected: _isFrotaPropria,
+                                onSelected: (val) {
+                                  setState(() {
+                                    _isFrotaPropria = val;
+                                    widget.controller.keepFrotaPropriaActive = val; // Persiste no controller
+                                    
+                                    if (val) {
+                                      // Inteligência de GPS: Carrega dados da central
+                                      final sc = widget.settingsController;
+                                      if (sc != null) {
+                                        _origemCtrl.text = sc.baseAddress;
+                                        _latConfirmada = sc.baseLat ?? 0.0;
+                                        _lngConfirmada = sc.baseLng ?? 0.0;
+                                      }
+                                      _valorCtrl.text = '0.0';
+                                    } else {
+                                      // Limpa se desativar (opcional, ou volta ao original se for edição)
+                                      if (widget.ride == null) {
+                                        _origemCtrl.clear();
+                                        _latConfirmada = 0.0;
+                                        _lngConfirmada = 0.0;
+                                        _valorCtrl.clear();
+                                      }
+                                    }
+                                  });
+                                },
+                                selectedColor: theme.colorScheme.primaryContainer,
+                                checkmarkColor: theme.colorScheme.primary,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
+                              SizedBox(
+                                height: 38,
+                                child: FilledButton.tonalIcon(
+                                  onPressed: () {
+                                    if (isMobile) {
+                                      openMobileHistory();
+                                    } else {
+                                      setState(() => _showHistory = !_showHistory);
+                                    }
+                                  },
+                                  icon: Icon((_showHistory && !isMobile) ? Icons.history_toggle_off : Icons.history, size: 18),
+                                  label: Text((_showHistory && !isMobile) ? 'Ocultar' : 'Histórico', overflow: TextOverflow.ellipsis, maxLines: 1),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ),
+                              if (!isMobile)
+                                IconButton(
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () => Navigator.pop(context),
+                                  splashRadius: 24,
+                                ),
+                            ],
                           ),
-                        ),
-                        if (!isMobile) const SizedBox(width: 8),
-                        if (!isMobile)
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.pop(context),
-                            splashRadius: 24,
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 24),
                     
@@ -379,19 +496,73 @@ class _CreateRideDialogState extends State<CreateRideDialog> {
                             destinoCtrl: _destinoCtrl,
                             valorCtrl: _valorCtrl,
                             obsCtrl: _obsCtrl,
+                            valorFocusNode: _valorFocusNode,
                             serviceType: _serviceType,
                             onServiceTypeChanged: (v) => setState(() => _serviceType = v),
                             latConfirmada: _latConfirmada,
                             isFromHistory: _isFromHistory,
-                            isSearching: _isSearching,
                             isFrotaPropria: _isFrotaPropria,
-                            onBuscarCoordenadas: _buscarCoordenadas,
+                            valorSugerido: _valorSugerido,
+                            effectiveFloor: _effectiveFloor,
                             onOrigemChanged: _onOrigemChanged,
+                            onDestinoChanged: _onDestinoChanged,
+                            onOrigemSelected: (place) {
+                              setState(() {
+                                _latConfirmada = place.coordinates?['lat'] ?? 0.0;
+                                _lngConfirmada = place.coordinates?['lng'] ?? 0.0;
+                                _isFromHistory = place.source == 'supabase';
+                              });
+                              _calcularPrecoSugerido();
+                            },
+                            onDestinoSelected: (place) {
+                              setState(() {
+                                _destinoLat = place.coordinates?['lat'] ?? 0.0;
+                                _destinoLng = place.coordinates?['lng'] ?? 0.0;
+                              });
+                              _calcularPrecoSugerido();
+                            },
                           ),
                         ),
                       ),
                     ),
                     
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(_selectedDriverId),
+                      initialValue: _selectedDriverId,
+                      decoration: InputDecoration(
+                        hintText: 'Selecionar Motorista (Opcional)',
+                        prefixIcon: Icon(Icons.person_search, size: 22, color: theme.colorScheme.primary.withValues(alpha: 0.8)),
+                        filled: true,
+                        fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: theme.colorScheme.primary, width: 2.0),
+                        ),
+                      ),
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: null,
+                          child: Text('📡 Enviar para o Radar (Freelancers)'),
+                        ),
+                        ...widget.controller.drivers
+                            .map((d) => DropdownMenuItem<String>(
+                                  value: d.id,
+                                  child: Text(d.fullName),
+                                )),
+                      ],
+                      onChanged: (val) => setState(() => _selectedDriverId = val),
+                    ),
                     const SizedBox(height: 16),
                     // Botão Salvar
                     SizedBox(

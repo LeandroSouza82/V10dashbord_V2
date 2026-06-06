@@ -129,8 +129,8 @@ class _EnderecoAutocompleteFieldState extends State<EnderecoAutocompleteField> {
       return;
     }
 
-    // Debounce obrigatório de 350ms
-    _debounce = Timer(const Duration(milliseconds: 350), () {
+    // Debounce de 600ms
+    _debounce = Timer(const Duration(milliseconds: 600), () {
       _triggerSearch(query);
     });
     // Callback externo
@@ -564,7 +564,7 @@ class _EnderecoAutocompleteFieldState extends State<EnderecoAutocompleteField> {
             widget.decoration ??
             InputDecoration(
               hintText: widget.hintText,
-              prefixIcon: Icon(widget.icon, size: 20),
+              prefixIcon: Icon(widget.icon, size: 22, color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.8)),
               suffixIcon: _isLoading
                   ? const SizedBox(
                     width: 20,
@@ -576,43 +576,35 @@ class _EnderecoAutocompleteFieldState extends State<EnderecoAutocompleteField> {
                   )
                   : (_isValid
                       ? const Icon(
-                        Icons.location_on_rounded,
+                        Icons.check_circle,
                         color: Colors.green,
                         size: 20,
                       )
-                      : const Icon(
-                        Icons.location_off_rounded,
-                        color: Colors.red,
-                        size: 20,
-                      )),
+                      : null),
               filled: true,
-              fillColor: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+              fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
+                horizontal: 20,
+                vertical: 18,
               ),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide.none,
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.outlineVariant.withValues(alpha: 0.3),
+                  color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
                 ),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide(
                   color: Theme.of(context).colorScheme.primary,
-                  width: 1.5,
+                  width: 2.0,
                 ),
               ),
-              errorStyle: const TextStyle(fontSize: 11, height: 0.8),
+              errorStyle: const TextStyle(height: 0.8),
             ),
         textInputAction: TextInputAction.next,
         validator: widget.validator,

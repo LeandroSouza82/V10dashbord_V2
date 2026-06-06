@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/ride_model.dart';
+import '../../../core/services/mapbox_service.dart';
 
 /// Repository responsible for data operations related to Rides.
 /// Handles fetching, real-time subscriptions, and creating/updating rides.
@@ -19,14 +20,12 @@ class RidesRepository {
           .select('*, profiles!left(first_name, last_name)')
           .order('created_at', ascending: false);
 
-
       final list = response as List;
       return list.map((json) {
         try {
           return RideModel.fromJson(json as Map<String, dynamic>);
         } catch (e) {
           debugPrint('Rides Repo: Error parsing ride: $e');
-          // Return a fallback or skip (returning null and filtering is safer)
           return null;
         }
       }).whereType<RideModel>().toList();
@@ -46,8 +45,8 @@ class RidesRepository {
   }
 
   /// Creates a new ride record in the database.
-  /// [serviceType] is automatically trimmed and converted to lowercase to maintain 
-  /// consistency (e.g., 'entrega', 'coleta', 'serviço') as per system requirements.
+  /// Geocodes the [deliveryAddress] via Mapbox and injects `destination_points`
+  /// as JSONB: `[{"lat": value, "lng": value}]`.
   Future<void> createRide({
     required String address,
     double value = 0.0,
@@ -55,40 +54,90 @@ class RidesRepository {
     String? observations,
     String? clientName,
     String? driverId,
-    String status = 'pending',
+    String status = 'searching',
     String? deliveryAddress,
     double? pickupLat,
     double? pickupLng,
   }) async {
+    List<Map<String, dynamic>>? destinationPoints;
 
-    await _client.from('rides').insert({
+    if (deliveryAddress != null && deliveryAddress.trim().isNotEmpty) {
+      try {
+        final destinationCoords = await MapboxService.geocode(deliveryAddress);
+        if (destinationCoords != null) {
+          final double? lat = destinationCoords['lat'];
+          final double? lng = destinationCoords['lng'];
+          if (lat != null && lng != null) {
+            destinationPoints = <Map<String, dynamic>>[
+              <String, dynamic>{'lat': lat, 'lng': lng},
+            ];
+          }
+        }
+      } catch (e) {
+        debugPrint('Rides Repo: Failed to geocode delivery address on create: $e');
+      }
+    }
+
+    // Sanitiza driver_id: string vazia vira null para não quebrar FK (UUID)
+    final sanitizedDriverId = (driverId != null && driverId.trim().isNotEmpty) ? driverId.trim() : null;
+
+    final payload = <String, dynamic>{
       'pickup_address': address.trim(),
-      'driver_value': value,
-      'service_type': serviceType.trim().toLowerCase(),
+      'driver_value': value.toDouble(),
+      'service_type': serviceType.trim(),
       'observations': observations?.trim(),
-      'driver_id': driverId,
+      'driver_id': sanitizedDriverId,
       'status': status,
       'client_name': clientName?.trim(),
       'delivery_address': deliveryAddress?.trim(),
       'pickup_lat': pickupLat,
       'pickup_lng': pickupLng,
-    });
+      'destination_points': destinationPoints,
+      'is_super_route': false,
+      'is_frotista': false,
+    };
+
+    // Força a conversão para evitar Erro 400 de tipagem e case-sensitive
+    payload['service_type'] = payload['service_type']?.toString().toLowerCase();
+    payload['status'] = payload['status']?.toString().toLowerCase();
+    payload['driver_value'] = double.tryParse(payload['driver_value'].toString()) ?? 0.0;
+    payload['is_super_route'] = payload['is_super_route'] ?? false;
+    payload['is_frotista'] = payload['is_frotista'] ?? false;
+
+    debugPrint('🚨 [PAYLOAD HIGIENIZADO]: $payload');
+
+    try {
+      await _client.from('rides').insert(payload);
+    } catch (e) {
+      debugPrint('🚨 ERRO FATAL SUPABASE: $e');
+      rethrow;
+    }
   }
 
   /// Updates the driver assigned to a ride without changing its status.
   /// Used for preparing assignments in the "Despacho" tab.
   Future<void> assignDriver(String rideId, String driverId) async {
-    await _client.from('rides').update({
+    final payload = <String, dynamic>{
       'driver_id': driverId,
-    }).eq('id', rideId);
+    };
+    payload['service_type'] = payload['service_type']?.toString().toLowerCase();
+    payload['status'] = payload['status']?.toString().toLowerCase();
+    payload.removeWhere((k, v) => v == null && (k == 'service_type' || k == 'status'));
+
+    await _client.from('rides').update(payload).eq('id', rideId);
   }
 
   /// Updates the status of multiple rides at once.
   /// Used for the "Send All" functionality in the Dashboard.
   Future<void> updateMultipleRidesStatus(List<String> ids, String newStatus) async {
-    await _client.from('rides').update({
+    final payload = <String, dynamic>{
       'status': newStatus,
-    }).inFilter('id', ids);
+    };
+    payload['service_type'] = payload['service_type']?.toString().toLowerCase();
+    payload['status'] = payload['status']?.toString().toLowerCase();
+    payload.removeWhere((k, v) => v == null && (k == 'service_type' || k == 'status'));
+
+    await _client.from('rides').update(payload).inFilter('id', ids);
   }
 
   /// Deletes a specific ride.
@@ -97,8 +146,36 @@ class RidesRepository {
   }
 
   /// Updates a specific ride's data.
+  /// Re-geocodes the delivery address if it changed to keep `destination_points` in sync.
   Future<void> updateRide(String id, Map<String, dynamic> data) async {
-    await _client.from('rides').update(data).eq('id', id);
+    final payload = Map<String, dynamic>.from(data);
+    if (payload.containsKey('delivery_address')) {
+      final String? deliveryAddress = payload['delivery_address'] as String?;
+      if (deliveryAddress != null && deliveryAddress.trim().isNotEmpty) {
+        try {
+          final destinationCoords = await MapboxService.geocode(deliveryAddress);
+          if (destinationCoords != null) {
+            final double? lat = destinationCoords['lat'];
+            final double? lng = destinationCoords['lng'];
+            if (lat != null && lng != null) {
+              payload['destination_points'] = <Map<String, dynamic>>[
+                <String, dynamic>{'lat': lat, 'lng': lng},
+              ];
+            }
+          }
+        } catch (e) {
+          debugPrint('Rides Repo: Failed to geocode delivery address on update: $e');
+        }
+      } else {
+        payload['destination_points'] = null;
+      }
+    }
+
+    payload['service_type'] = payload['service_type']?.toString().toLowerCase();
+    payload['status'] = payload['status']?.toString().toLowerCase();
+    payload.removeWhere((k, v) => v == null && (k == 'service_type' || k == 'status') && !data.containsKey(k));
+
+    await _client.from('rides').update(payload).eq('id', id);
   }
 
   /// Fetches a list of recent unique pickup addresses for autocomplete.
@@ -107,7 +184,7 @@ class RidesRepository {
         .from('rides')
         .select('pickup_address')
         .order('created_at', ascending: false)
-        .limit(1000); // Limit to recent to avoid massive payloads
+        .limit(1000);
         
     final addresses = (response as List)
         .map((r) => r['pickup_address']?.toString())
@@ -141,9 +218,8 @@ class RidesRepository {
   /// Updates the global logistics configuration.
   Future<void> updateLogisticsConfig(Map<String, dynamic> data) async {
     try {
-      // Tenta atualizar o registro existente (geralmente há apenas um)
       await _client.from('logistics_config').upsert({
-        'id': 1, // Assumindo ID fixo para configuração global
+        'id': 1,
         ...data,
       });
     } catch (e) {

@@ -45,8 +45,12 @@ class RideDispatchCard extends StatelessWidget {
       serviceName = 'Entrega';
     }
 
-    return Container(
-      width: 320,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: 280,
+        maxWidth: 360,
+      ),
+      child: Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -132,6 +136,8 @@ class RideDispatchCard extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: ride.driverId != null ? serviceColor : Colors.green,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -272,6 +278,7 @@ class RideDispatchCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

@@ -634,6 +634,8 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _buildDespachoTab() {
     final theme = Theme.of(context);
     final isCompact = !ResponsiveLayout.isDesktop(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isNarrow = screenWidth < 800;
 
     return ListenableBuilder(
       listenable: _controller,
@@ -647,57 +649,50 @@ class _DashboardPageState extends State<DashboardPage> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(isCompact ? 20 : 32, isCompact ? 20 : 32, isCompact ? 20 : 32, 24),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Despacho', style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30)),
-                          const SizedBox(height: 6),
-                          Text('Corridas aguardando motorista (${pending.length})', style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
-                        ],
-                      ),
-                    ),
-                    if (pending.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: OutlinedButton.icon(
-                          onPressed: _controller.sendWhatsAppReport,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF38A169),
-                            side: const BorderSide(color: Color(0xFF38A169)),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          icon: const Icon(Icons.share_rounded, size: 20),
-                          label: const Text('WhatsApp Gestor', style: TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            final ok = await _controller.sendAllRides();
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(ok ? 'Todas as rotas foram enviadas!' : 'Erro ao enviar rotas.'),
-                                backgroundColor: ok ? const Color(0xFF38A169) : const Color(0xFFE53E3E),
+                    // Title row — always visible
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Despacho',
+                                style: theme.textTheme.displayMedium?.copyWith(fontSize: isCompact ? 24 : 30),
                               ),
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: theme.colorScheme.primary,
-                            foregroundColor: theme.colorScheme.onPrimary,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Corridas aguardando motorista (${pending.length})',
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                          icon: const Icon(Icons.done_all_rounded, size: 20),
-                          label: const Text('Enviar Todas', style: TextStyle(fontWeight: FontWeight.w600)),
                         ),
+                        // On wide screens, keep buttons inline
+                        if (pending.isNotEmpty && !isNarrow) ...[
+                          _buildDespachoWhatsAppButton(),
+                          const SizedBox(width: 12),
+                          _buildDespachoEnviarTodasButton(theme),
+                        ],
+                      ],
+                    ),
+                    // On narrow screens, stack buttons below the title
+                    if (pending.isNotEmpty && isNarrow) ...[
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          _buildDespachoWhatsAppButton(),
+                          _buildDespachoEnviarTodasButton(theme),
+                        ],
                       ),
                     ],
                   ],
@@ -723,51 +718,110 @@ class _DashboardPageState extends State<DashboardPage> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: isCompact ? 20 : 32),
-                  child: Wrap(
-                    spacing: 16.0,
-                    runSpacing: 16.0,
-                    alignment: WrapAlignment.start,
-                    children: pending.map((ride) {
-                      return RideDispatchCard(
-                        ride: ride,
-                        drivers: _controller.drivers,
-                        onAssign: (driverId) async {
-                          final ok = await _controller.assignDriver(ride.id, driverId);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(ok ? 'Motorista selecionado!' : 'Erro ao selecionar.'),
-                              backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
-                            ),
-                          );
-                        },
-                        onEdit: () {
-                          showDialog(
-                            context: context,
-                            builder: (context) => CreateRideDialog(
-                              controller: _controller,
-                              settingsController: _settingsController,
-                              ride: ride,
-                            ),
-                          );
-                        },
-                        onDelete: () async {
-                          final ok = await _controller.deleteRide(ride.id);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(ok ? 'Corrida excluída!' : 'Erro ao excluir.'),
-                              backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
-                            ),
-                          );
-                        },
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final availableWidth = constraints.maxWidth;
+                      // On narrow screens, cards expand to fill the width
+                      // On wider screens, use Wrap for grid-like behavior
+                      if (availableWidth < 400) {
+                        return Column(
+                          children: pending.map((ride) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildDispatchCardWidget(ride),
+                            );
+                          }).toList(),
+                        );
+                      }
+                      return Wrap(
+                        spacing: 16.0,
+                        runSpacing: 16.0,
+                        alignment: WrapAlignment.start,
+                        children: pending.map((ride) => _buildDispatchCardWidget(ride)).toList(),
                       );
-                    }).toList(),
+                    },
                   ),
                 ),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 80)),
           ],
+        );
+      },
+    );
+  }
+
+  /// Button: WhatsApp Gestor (extracted for reuse in responsive layouts)
+  Widget _buildDespachoWhatsAppButton() {
+    return OutlinedButton.icon(
+      onPressed: _controller.sendWhatsAppReport,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xFF38A169),
+        side: const BorderSide(color: Color(0xFF38A169)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      icon: const Icon(Icons.share_rounded, size: 20),
+      label: const Text('WhatsApp Gestor', style: TextStyle(fontWeight: FontWeight.w600)),
+    );
+  }
+
+  /// Button: Enviar Todas (extracted for reuse in responsive layouts)
+  Widget _buildDespachoEnviarTodasButton(ThemeData theme) {
+    return ElevatedButton.icon(
+      onPressed: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final ok = await _controller.sendAllRides();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(ok ? 'Todas as rotas foram enviadas!' : 'Erro ao enviar rotas.'),
+            backgroundColor: ok ? const Color(0xFF38A169) : const Color(0xFFE53E3E),
+          ),
+        );
+      },
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      icon: const Icon(Icons.done_all_rounded, size: 20),
+      label: const Text('Enviar Todas', style: TextStyle(fontWeight: FontWeight.w600)),
+    );
+  }
+
+  /// Builds a single dispatch card widget with all callbacks wired.
+  Widget _buildDispatchCardWidget(RideModel ride) {
+    return RideDispatchCard(
+      ride: ride,
+      drivers: _controller.drivers,
+      onAssign: (driverId) async {
+        final messenger = ScaffoldMessenger.of(context);
+        final ok = await _controller.assignDriver(ride.id, driverId);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(ok ? 'Motorista selecionado!' : 'Erro ao selecionar.'),
+            backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
+          ),
+        );
+      },
+      onEdit: () {
+        showDialog(
+          context: context,
+          builder: (context) => CreateRideDialog(
+            controller: _controller,
+            settingsController: _settingsController,
+            ride: ride,
+          ),
+        );
+      },
+      onDelete: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final ok = await _controller.deleteRide(ride.id);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(ok ? 'Corrida excluída!' : 'Erro ao excluir.'),
+            backgroundColor: ok ? const Color(0xFF3182CE) : const Color(0xFFE53E3E),
+          ),
         );
       },
     );

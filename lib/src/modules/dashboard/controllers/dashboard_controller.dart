@@ -306,7 +306,7 @@ class DashboardController extends ChangeNotifier {
     String? observations,
     String? clientName,
     String? driverId,
-    String status = 'pending',
+    String status = 'searching',
     String? deliveryAddress,
     double? pickupLat,
     double? pickupLng,

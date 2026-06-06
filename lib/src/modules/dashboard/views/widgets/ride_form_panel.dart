@@ -1,6 +1,7 @@
 // Painel de formulário para criação e edição de corridas.
 // Gerencia a entrada de dados e visibilidade adaptativa para Frota Própria.
 import 'package:flutter/material.dart';
+import 'endereco_autocomplete_field.dart';
 
 class RideFormPanel extends StatelessWidget {
   final TextEditingController clientNameCtrl;
@@ -8,17 +9,21 @@ class RideFormPanel extends StatelessWidget {
   final TextEditingController destinoCtrl;
   final TextEditingController valorCtrl;
   final TextEditingController obsCtrl;
+  final FocusNode? valorFocusNode;
 
   final String serviceType;
   final void Function(String) onServiceTypeChanged;
 
   final double latConfirmada;
   final bool isFromHistory;
-  final bool isSearching;
   final bool isFrotaPropria;
+  final double valorSugerido;
+  final double effectiveFloor;
 
-  final VoidCallback onBuscarCoordenadas;
   final VoidCallback onOrigemChanged;
+  final VoidCallback? onDestinoChanged;
+  final ValueChanged<PlaceResult>? onOrigemSelected;
+  final ValueChanged<PlaceResult>? onDestinoSelected;
 
   const RideFormPanel({
     super.key,
@@ -31,15 +36,21 @@ class RideFormPanel extends StatelessWidget {
     required this.onServiceTypeChanged,
     required this.latConfirmada,
     required this.isFromHistory,
-    required this.isSearching,
     required this.isFrotaPropria,
-    required this.onBuscarCoordenadas,
+    required this.valorSugerido,
+    required this.effectiveFloor,
     required this.onOrigemChanged,
+    this.onDestinoChanged,
+    this.onOrigemSelected,
+    this.onDestinoSelected,
+    this.valorFocusNode,
   });
 
-  InputDecoration _inputDeco(ThemeData theme, String hint, IconData icon) {
+  InputDecoration _inputDeco(ThemeData theme, String hint, IconData icon, {String? helper}) {
     return InputDecoration(
       hintText: hint,
+      helperText: helper,
+      helperStyle: helper != null ? const TextStyle(fontWeight: FontWeight.w700, color: Colors.green) : null,
       prefixIcon: Icon(icon, size: 22, color: theme.colorScheme.primary.withValues(alpha: 0.8)),
       filled: true,
       fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
@@ -63,6 +74,10 @@ class RideFormPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    
+    final double currentVal = double.tryParse(valorCtrl.text.replaceAll(',', '.')) ?? 0.0;
+    final bool canDecrement = currentVal > effectiveFloor;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -95,67 +110,71 @@ class RideFormPanel extends StatelessWidget {
         const SizedBox(height: 16),
 
         if (!isFrotaPropria) ...[
-          // Origem com Botão Interno
-          TextFormField(
+          // Origem com Autocomplete
+          EnderecoAutocompleteField(
             controller: origemCtrl,
-            decoration: _inputDeco(theme, 'Endereço de Origem (Coleta)', Icons.location_on).copyWith(
-              suffixIcon: Padding(
-                padding: const EdgeInsets.only(right: 8.0, top: 8.0, bottom: 8.0),
-                child: FilledButton.icon(
-                  onPressed: isSearching ? null : onBuscarCoordenadas,
-                  icon: isSearching 
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                    : const Icon(Icons.search, size: 18),
-                  label: const Text('Buscar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ),
-            onChanged: (_) => onOrigemChanged(),
+            hintText: 'Endereço de Origem (Coleta)',
+            icon: Icons.location_on,
             validator: (v) => v == null || v.trim().isEmpty ? 'Obrigatório' : null,
+            onSelected: onOrigemSelected,
+            onChanged: (_) => onOrigemChanged(),
           ),
-          const SizedBox(height: 8),
-          
-          // Indicador GPS Elegante
-          Row(
-            children: [
-              Icon(
-                latConfirmada == 0.0 ? Icons.error_outline : Icons.check_circle,
-                size: 16,
-                color: latConfirmada == 0.0 ? theme.colorScheme.error : Colors.green,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                latConfirmada == 0.0 
-                  ? 'GPS Pendente (Clique em Buscar)' 
-                  : (isFromHistory ? 'GPS Capturado (Via Histórico)' : 'GPS Capturado e Validado'),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: latConfirmada == 0.0 ? theme.colorScheme.error : Colors.green,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
         ],
 
         // Destino
-        TextFormField(
+        EnderecoAutocompleteField(
           controller: destinoCtrl,
-          decoration: _inputDeco(theme, 'Endereço de Destino (Entrega)', Icons.flag),
+          hintText: 'Endereço de Destino (Entrega)',
+          icon: Icons.flag,
+          validator: (v) => v == null || v.trim().isEmpty ? 'Obrigatório' : null,
+          onSelected: onDestinoSelected,
+          onChanged: (_) => onDestinoChanged?.call(),
         ),
         const SizedBox(height: 16),
 
         if (!isFrotaPropria) ...[
           // Valor
-          TextFormField(
-            controller: valorCtrl,
-            decoration: _inputDeco(theme, 'Valor R\$ (Opcional)', Icons.attach_money),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          Row(
+            children: [
+              IconButton(
+                icon: Icon(
+                  Icons.remove_circle_outline, 
+                  color: canDecrement ? theme.colorScheme.primary : theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                ),
+                onPressed: canDecrement
+                  ? () {
+                      final newVal = currentVal - 1.0;
+                      if (newVal >= effectiveFloor) {
+                        valorCtrl.text = newVal.toStringAsFixed(2);
+                      } else {
+                        valorCtrl.text = effectiveFloor.toStringAsFixed(2);
+                      }
+                    }
+                  : null,
+              ),
+              Expanded(
+                child: TextFormField(
+                  controller: valorCtrl,
+                  focusNode: valorFocusNode,
+                  decoration: _inputDeco(
+                    theme,
+                    'Valor R\$ (Opcional)',
+                    Icons.attach_money,
+                    helper: valorSugerido > 0 ? 'Valor Sugerido: R\$ ${valorSugerido.toStringAsFixed(2)}' : null,
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.add_circle_outline, color: theme.colorScheme.primary),
+                onPressed: () {
+                  final currentValParsed = double.tryParse(valorCtrl.text.replaceAll(',', '.')) ?? 7.0;
+                  final newVal = currentValParsed + 1.0;
+                  valorCtrl.text = newVal.toStringAsFixed(2);
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 16),
         ],

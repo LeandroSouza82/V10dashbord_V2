@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import '../constants/mapbox_config.dart';
 
 class MapboxService {
-  static final String _token = dotenv.env['MAPBOX_ACCESS_TOKEN'] ?? '';
+  static String get _token => MapboxConfig.token;
 
   /// Converte um endereço em coordenadas (Lat/Lng).
   static Future<Map<String, double>?> geocode(String address) async {
@@ -48,6 +48,7 @@ class MapboxService {
           '&limit=1'
           '&proximity=$proximity'
           '&country=BR'
+          '&bbox=-48.85,-27.90,-48.35,-27.35'
           '&language=pt';
 
       final response = await http.get(Uri.parse(url));
@@ -102,5 +103,42 @@ class MapboxService {
     } catch (e) {
       rethrow;
     }
+  }
+
+  /// Obtém a distância (em km) e duração (em minutos) entre dois pontos de GPS.
+  static Future<Map<String, dynamic>?> getRouteInfo({
+    required double startLat,
+    required double startLng,
+    required double endLat,
+    required double endLng,
+  }) async {
+    if (_token.isEmpty) return null;
+
+    try {
+      final url = 'https://api.mapbox.com/directions/v5/mapbox/driving/'
+          '$startLng,$startLat;$endLng,$endLat.json?'
+          'access_token=$_token'
+          '&overview=false';
+
+      final response = await http.get(Uri.parse(url));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final List routes = data['routes'] ?? [];
+        if (routes.isNotEmpty) {
+          final route = routes[0];
+          final double distanceMeters = (route['distance'] as num).toDouble();
+          final double durationSeconds = (route['duration'] as num).toDouble();
+
+          return {
+            'distance_km': distanceMeters / 1000.0,
+            'duration_minutes': (durationSeconds / 60.0).round(),
+          };
+        }
+      }
+    } catch (e) {
+      // Silencioso
+    }
+    return null;
   }
 }

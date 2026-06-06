@@ -39,7 +39,7 @@ class RideHistoryPanel extends StatelessWidget {
                   child: Icon(Icons.history_rounded, size: 20, color: theme.colorScheme.onPrimaryContainer),
                 ),
                 const SizedBox(width: 12),
-                Text('Histórico Recente', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                Flexible(child: Text('Histórico Recente', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
@@ -127,7 +127,7 @@ class RideHistoryPanel extends StatelessWidget {
                                   children: [
                                     const Icon(Icons.gps_fixed_rounded, size: 12, color: Colors.green),
                                     const SizedBox(width: 4),
-                                    const Text('Coordenadas guardadas', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
+                                    const Flexible(child: Text('Coordenadas guardadas', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
                                   ],
                                 ),
                               ],
